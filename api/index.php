@@ -33,10 +33,12 @@ try {
         'wechat.start' => fdx_route_wechat_start(),
         'wechat.callback' => fdx_route_wechat_callback(),
         'technician.login' => fdx_route_technician_login(),
+        'technician.auto_login' => fdx_route_technician_auto_login(),
         'technician.bind' => fdx_route_technician_bind(),
         'technician.bind_phone' => fdx_route_technician_bind_phone(),
         'technician.orders' => fdx_route_technician_orders(),
         'activities.list' => fdx_route_activities_list(),
+        'activity.current' => fdx_route_activity_current(),
         'activities.create' => fdx_route_activities_create(),
         'activities.set_current' => fdx_route_activities_set_current(),
         'activities.clear_current' => fdx_route_activities_clear_current(),
@@ -188,6 +190,142 @@ function fdx_route_technician_login(): never
     $_SESSION['tech_login_fails'] = ['count' => 0, 'locked_until' => 0];
     fdx_issue_technician_cookie($_SESSION['technician'], $_SESSION['wechat']);
     fdx_json(true, $_SESSION['technician'], '登录成功');
+}
+
+// 2026-11-28 App 端自动绑定（用户需求）：云上飞扬 App 已登录的技术员
+// 凭主站 token 免口令建立大修技术员会话；名册未收录时按 fy_users 资料自动入册。
+// 身份判定与 technician.login/import_fy_users 一致：fy_users.role = 'technician'。
+function fdx_route_technician_auto_login(): never
+{
+    fdx_require_method('POST');
+    $input = fdx_input();
+    $token = trim((string) ($input['token'] ?? ''));
+    if ($token === '') {
+        fdx_json(false, null, '缺少云上飞扬登录凭据', 422);
+    }
+
+    // 复用主站 token 校验（fy_users 短 token / fy_app_tokens 长效 token）
+    global $pdo;
+    $pdo = fdx_db();
+    require_once __DIR__ . '/../../../utils/token.php';
+    $fyUser = verifyToken($token);
+    if (!is_array($fyUser)) {
+        fdx_json(
+            false,
+            null,
+            $fyUser === 'token_expired' ? '云上飞扬登录已过期，请重新登录' : '云上飞扬登录状态无效，请重新登录',
+            401
+        );
+    }
+    if ((string) ($fyUser['role'] ?? '') !== 'technician') {
+        fdx_json(false, null, '当前云上飞扬账号不是技术员，无法进入技术员工作台', 403);
+    }
+    $phone = preg_replace('/\D+/', '', (string) ($fyUser['phone'] ?? ''));
+    $name = trim((string) ($fyUser['realname'] ?? ''));
+    if ($name === '') {
+        $name = trim((string) ($fyUser['nickname'] ?? ''));
+    }
+    if (!preg_match('/^1[3-9]\d{9}$/', $phone) || $name === '') {
+        fdx_json(false, null, '当前账号缺少有效手机号或姓名，无法自动绑定', 422);
+    }
+
+    // 名册对齐：优先 source_user_id，兜底手机号；均未收录则自动入册。
+    // 不按 status 过滤：inactive 的旧名册行应被自动绑定重新激活
+    // （与 import_fy_users 的 ON DUPLICATE 口径一致），否则裸 INSERT
+    // 会撞唯一键 uk_source_user 返回 500 并泄漏 DB 报错（2026-11-28 审查 P1-2）。
+    $stmt = $pdo->prepare("
+        SELECT id, display_name, phone, campus, status
+        FROM fdx_technicians
+        WHERE source_table = 'fy_users' AND source_user_id = :uid
+        LIMIT 1
+    ");
+    $stmt->execute([':uid' => (int) $fyUser['id']]);
+    $tech = $stmt->fetch();
+    if ($tech && (string) ($tech['status'] ?? 'active') !== 'active') {
+        $pdo->prepare("UPDATE fdx_technicians SET status = 'active', updated_at = NOW() WHERE id = :id")
+            ->execute([':id' => (int) $tech['id']]);
+    }
+    if (!$tech) {
+        $stmt = $pdo->prepare("
+            SELECT id, display_name, phone, campus, status
+            FROM fdx_technicians
+            WHERE phone = :phone
+            ORDER BY id LIMIT 1
+        ");
+        $stmt->execute([':phone' => $phone]);
+        $tech = $stmt->fetch();
+        if ($tech) {
+            // 兜底命中的历史名册补齐 source 归属并激活，后续统一走 source_user_id 口径
+            $pdo->prepare("
+                UPDATE fdx_technicians
+                SET source_table = 'fy_users', source_user_id = :uid, status = 'active', updated_at = NOW()
+                WHERE id = :id
+            ")->execute([
+                ':uid' => (int) $fyUser['id'],
+                ':id' => (int) $tech['id'],
+            ]);
+        }
+    }
+    if (!$tech) {
+        // ON DUPLICATE 防并发首绑撞唯一键；冲突即激活既有行
+        $stmt = $pdo->prepare("
+            INSERT INTO fdx_technicians (
+                source_table, source_user_id, display_name, phone, campus, status
+            ) VALUES (
+                'fy_users', :uid, :name, :phone, :campus, 'active'
+            )
+            ON DUPLICATE KEY UPDATE
+                status = 'active',
+                display_name = VALUES(display_name),
+                phone = VALUES(phone),
+                campus = VALUES(campus),
+                updated_at = NOW()
+        ");
+        $stmt->execute([
+            ':uid' => (int) $fyUser['id'],
+            ':name' => $name,
+            ':phone' => $phone,
+            ':campus' => $fyUser['campus'] ?? null,
+        ]);
+        $stmt = $pdo->prepare("
+            SELECT id, display_name, phone, campus
+            FROM fdx_technicians
+            WHERE source_table = 'fy_users' AND source_user_id = :uid
+            LIMIT 1
+        ");
+        $stmt->execute([':uid' => (int) $fyUser['id']]);
+        $tech = $stmt->fetch();
+    }
+
+    // 绑定记录 + 会话：与 technician.login 同构，appid 区分来源便于审计
+    $appid = 'fy-app-token';
+    $openid = 'fy:' . (int) $fyUser['id'];
+    $pdo->prepare("
+        INSERT INTO fdx_wechat_bindings
+            (technician_id, appid, openid, bind_method, verified_phone, status, bound_at, last_seen_at)
+        VALUES (:tid, :appid, :openid, 'phone', :phone, 'active', NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            technician_id = VALUES(technician_id),
+            status = 'active',
+            verified_phone = VALUES(verified_phone),
+            last_seen_at = NOW()
+    ")->execute([
+        ':tid' => (int) $tech['id'],
+        ':appid' => $appid,
+        ':openid' => $openid,
+        ':phone' => $tech['phone'],
+    ]);
+
+    $_SESSION['wechat'] = ['appid' => $appid, 'openid' => $openid, 'unionid' => null];
+    $_SESSION['technician'] = [
+        'id' => (int) $tech['id'],
+        'display_name' => $tech['display_name'],
+        'phone' => $tech['phone'],
+        'campus' => $tech['campus'],
+    ];
+    $_SESSION['tech_login_fails'] = ['count' => 0, 'locked_until' => 0];
+    fdx_issue_technician_cookie($_SESSION['technician'], $_SESSION['wechat']);
+    fdx_json(true, $_SESSION['technician'], '已自动绑定技术员身份');
 }
 
 function fdx_staff_actor_id(array $staff): ?int
@@ -729,6 +867,32 @@ function fdx_route_activities_list(): never
         ORDER BY a.activity_date DESC, a.id DESC
     ");
     fdx_json(true, ['activities' => $stmt->fetchAll()]);
+}
+
+// 2026-11-28 App 端当前活动探测（用户需求）：技术员会话此前没有任何
+// 途径获取「当前活动」（dashboard.stats/activities.list 均需 staff），
+// 只能拿工单上的历史活动名，导致显示了已结束的旧活动。
+// 任何已认证会话（staff 或 technician）均可查询 fdx_active_activity()
+// —— 服务端口径：is_current = 1 AND status = 'active'。
+function fdx_route_activity_current(): never
+{
+    fdx_require_method('GET');
+    // 2026-11-28 二次调整（用户实测）：未登录也应显示当前活动——
+    // 活动名/日期/地点是线下公开信息（机主查询同样免登录），
+    // 游客可读；不返回任何用户数据，无泄露面。
+    $activity = fdx_active_activity(fdx_db());
+    if ($activity === null) {
+        // 无进行中的活动不算错误：App 据此显示空态
+        fdx_json(true, null, '当前没有进行中的大修活动');
+    }
+    fdx_json(true, [
+        'id' => (int) $activity['id'],
+        'name' => (string) $activity['name'],
+        'activity_date' => (string) ($activity['activity_date'] ?? ''),
+        'location' => (string) ($activity['location'] ?? ''),
+        'status' => (string) $activity['status'],
+        'is_locked' => (int) $activity['is_locked'],
+    ]);
 }
 
 function fdx_route_activities_create(): never
