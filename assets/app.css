@@ -2184,3 +2184,40 @@ button.admin-row-main.is-pressing {
   opacity: .55;
   pointer-events: none;
 }
+/* 首页 APP 下载链接：完整 URL 单独一行，桌面与安卓均适配（2026-12-04） */
+.hero > .lead {
+  font-size: 18px;
+}
+
+.hero > .app-download-url {
+  margin: 2px 0 0;
+}
+
+.app-download-url a {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--brand);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.4;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  -webkit-tap-highlight-color: rgba(23, 107, 135, .18);
+}
+
+.app-download-url a:hover,
+.app-download-url a:focus-visible {
+  color: var(--brand-strong);
+}
+
+@media (max-width: 680px) {
+  .hero > .lead {
+    font-size: 16px;
+  }
+
+  .app-download-url a {
+    font-size: 19px;
+  }
+}

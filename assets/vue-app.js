@@ -407,7 +407,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <a class="button" href="#/login">现场值班登录</a>
             <a class="button" href="#/admin-login">管理后台</a>
           </div>
-          <p class="lead">技术员和小干事可以按需下载<a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">云上飞扬 APP</a>。</p>
+          <p class="lead">技术员和小干事可以按需下载云上飞扬 APP：</p>
+          <p class="app-download-url"><a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">https://foc.feiyang.ac.cn/</a></p>
         </section>
       </main>
     `
