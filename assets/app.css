@@ -1812,3 +1812,375 @@ button.admin-row-main.is-pressing {
     transition-duration: .01ms !important;
   }
 }
+
+/* ===== 拍照留证（2026-11-16）===== */
+.evidence-clause { margin: 10px 0 0; padding: 10px 14px; border: 1px solid #dbe3f0; border-radius: 8px; background: #f4f7fc; color: #45506b; font-size: 13px; }
+.evidence-card { margin-top: 14px; border: 1px dashed #9db4d8; border-radius: 10px; padding: 16px; background: #fbfcff; }
+.evidence-card h2 { margin: 0 0 6px; font-size: 17px; }
+.evidence-card input[type="file"], .evidence-block input[type="file"], .detail-block input[type="file"] { margin: 6px 0; }
+.evidence-result { margin: 8px 0 0; font-size: 13px; color: #45506b; word-break: break-all; }
+.evidence-block { margin: 10px 0 14px; padding: 12px; border: 1px dashed #b9c7de; border-radius: 8px; background: #f7f9fd; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.evidence-block strong { font-size: 14px; }
+.evidence-inputs { display: flex; flex-direction: column; gap: 6px; }
+.evidence-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.evidence-item { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; border: 1px solid #dbe3f0; border-radius: 8px; overflow: hidden; background: #fff; padding: 0 0 6px; }
+.evidence-item img { width: 100%; height: 110px; object-fit: cover; display: block; }
+.evidence-item-label { font-size: 12px; color: #5b6b8c; padding: 0 6px; }
+.evidence-video-tag { height: 110px; display: flex; align-items: center; justify-content: center; background: #172033; color: #fff; font-size: 14px; padding: 0 6px; text-align: center; }
+.pickup-confirm-panel { border-top: 6px solid #d64545; }
+.pickup-confirm-warning { background: #fdeaea; border: 1px solid #f0b4b4; color: #8f2f2f; padding: 14px 16px; border-radius: 8px; font-size: 15px; line-height: 1.6; }
+.pickup-confirm-warning p { margin: 0 0 6px; }
+.button.danger { background: #d64545; color: #fff; border-color: #d64545; }
+.button.danger:hover { background: #b93a3a; }
+
+
+/* ===== 2026-11-17 接机强制留证 5 张 + 外观提醒 ===== */
+.intake-evidence-required { border-left: 4px solid #2f6f8f; }
+.intake-shot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
+.intake-shot { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid #dbe3f0; border-radius: 8px; background: #fafcff; font-size: 14px; }
+.intake-shot > span { font-weight: 600; color: #2c3a55; }
+.intake-shot input[type=file] { font-size: 12px; }
+.intake-shot em { font-style: normal; font-size: 13px; }
+.shot-ok { color: #1a8a4a; }
+.shot-missing { color: #c0392b; }
+.shot-hint { color: #c0392b; font-size: 13px; align-self: center; }
+.dispatch-damage-notice { margin: 12px 0; }
+.evidence-result { margin-top: 8px; color: #1a8a4a; }
+
+
+/* ===== 2026-11-17 新工单提醒动画 + 弹框置顶 ===== */
+.new-order-flash {
+  animation: new-order-alert 1s ease-in-out 5 !important;
+  border: 2px solid #d64545 !important;
+  box-shadow: 0 0 18px rgba(214,69,69,.55);
+  font-weight: 700;
+}
+@keyframes new-order-alert {
+  0%,100% { transform: scale(1); background: #fff2f2; color: #b71c1c; }
+  50% { transform: scale(1.035); background: #d64545; color: #fff; }
+}
+.service-workflow-notice { margin: 12px 0; font-size: 15px; }
+.tech-new-order-notice { margin: 14px 0; font-size: 20px; font-weight: 800; padding: 16px 20px; border-width: 2px; line-height: 1.5; }
+/* 开始维修确认框必须盖在其他弹框之上 */
+.modal.modal-top { z-index: 200; }
+.modal.modal-top .modal-backdrop { background: rgba(23,32,51,.62); }
+
+/* ===== 管理后台：搜索栏 / 回收站 / 删除确认（2026-11-17）===== */
+.admin-search-bar {
+  display: grid;
+  grid-template-columns: minmax(120px, 150px) minmax(220px, 1fr) minmax(140px, 170px) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.admin-search-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-search-field > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+.admin-search-field input,
+.admin-search-field select {
+  width: 100%;
+  min-height: 38px;
+}
+
+.admin-search-field.order-no-field input {
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+
+.admin-search-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.admin-search-actions .button {
+  min-height: 38px;
+}
+
+.admin-search-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.admin-view-switch {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-view-switch .button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.admin-search-meta .muted {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.admin-orders-table .table-head,
+.admin-orders-table .table-row {
+  grid-template-columns: 68px 84px minmax(120px, 1.05fr) minmax(120px, 1.15fr) minmax(84px, .8fr) 46px auto;
+}
+
+.evidence-total {
+  display: inline-flex;
+  width: fit-content;
+  min-width: 28px;
+  min-height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  padding: 0 6px;
+  background: #eef4f8;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.status-pill.status-deleted {
+  background: #fdecea;
+  color: var(--danger);
+}
+
+.admin-deletions {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.admin-deletions .table-head,
+.admin-deletions .table-row {
+  grid-template-columns: 132px 88px 64px minmax(110px, 1fr) minmax(80px, .7fr) minmax(120px, 1.2fr);
+}
+
+.deletion-row .deletion-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.deletion-soft_delete {
+  background: #fdecea;
+  color: var(--danger);
+}
+
+.deletion-restore {
+  background: #e7f6ef;
+  color: var(--ok);
+}
+
+.deletion-purge {
+  background: #4a1420;
+  color: #fff;
+}
+
+.warn-line {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--brand);
+  border-radius: 6px;
+  background: #eef4f8;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.warn-line.danger-line {
+  border-left-color: var(--danger);
+  background: #fdecea;
+  color: #7a1a12;
+}
+
+.detail-grid.compact-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 12px;
+}
+
+@media (max-width: 900px) {
+  .admin-search-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-search-actions .button {
+    flex: 1;
+  }
+
+  .admin-orders-table .table-head,
+  .admin-deletions .table-head {
+    display: none;
+  }
+
+  .admin-orders-table .table-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-deletions .table-row {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-grid.compact-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.compact-warn {
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+/* ===== 接单统计（2026-11-17）===== */
+.stats-toolbar {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.2fr) minmax(150px, .8fr) minmax(150px, .8fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.stats-hint {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--brand);
+  border-radius: 6px;
+  background: #eef4f8;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+.stats-head,
+.stats-row {
+  grid-template-columns: 60px 70px minmax(110px, 1fr) minmax(80px, .7fr) minmax(120px, .9fr) 80px 110px;
+}
+
+.stats-rank {
+  color: var(--brand);
+  font-size: 15px;
+}
+
+.stats-row .num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+@media (max-width: 900px) {
+  .stats-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .stats-head {
+    display: none;
+  }
+
+  .stats-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ===== 取机未通知提醒（2026-11-17）===== */
+.notice.warn {
+  border-color: #f3cf8b;
+  background: #fffaf0;
+  color: #8a5a00;
+  font-weight: 700;
+}
+
+.notice.ok {
+  border-color: #99d8ce;
+  background: #eefbf8;
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.sms-missing-notice strong,
+.sms-sent-notice strong {
+  font-weight: 900;
+}
+
+.status-pill.sms-unsent-pill {
+  background: #fff3d6;
+  color: #8a5a00;
+  border: 1px solid #f0cf8f;
+}
+
+.status-pill.sms-sent-pill {
+  background: #e7f6ef;
+  color: var(--ok);
+}
+
+/* ===== 活动锁定 / 开单入口关闭（2026-11-17）===== */
+.admin-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.admin-row-actions .button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.lock-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fff3d6;
+  color: #8a5a00;
+  font-size: 12px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.intake-closed-banner {
+  margin-bottom: 18px;
+}
+
+.intake-closed-banner strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.intake-closed-banner p {
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+
+.intake-form-locked {
+  opacity: .55;
+  pointer-events: none;
+}

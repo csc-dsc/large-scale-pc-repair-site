@@ -3,9 +3,25 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/bootstrap.php';
 require_once __DIR__ . '/../app/wechat.php';
+require_once __DIR__ . '/../app/fy_passkeys.php';
 require_once __DIR__ . '/../app/domain.php';
 
 fdx_start_session();
+
+// 社团内部技术员统一口令（bcrypt 哈希；明文口令不落库、不入仓）
+const FDX_TECH_PASSWORD_HASH = '$2y$10$REPLACE_WITH_YOUR_BCRYPT_HASH';
+
+const FDX_EVIDENCE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const FDX_EVIDENCE_MAX_VIDEO_BYTES = 320 * 1024 * 1024;
+
+const FDX_EVIDENCE_NODES = [
+    'intake' => ['roles' => ['admin', 'duty', 'intake'], 'technician' => false, 'statuses' => null, 'label' => '接机留证'],
+    'dispatch' => ['roles' => ['admin', 'duty', 'dispatcher'], 'technician' => false, 'statuses' => ['waiting_assignment', 'assigned', 'repairing'], 'label' => '派单留证'],
+    'pre_repair' => ['roles' => [], 'technician' => true, 'statuses' => ['assigned', 'repairing'], 'label' => '开工前留证'],
+    'post_repair' => ['roles' => [], 'technician' => true, 'statuses' => ['repairing'], 'label' => '维修完成留证'],
+    'receive' => ['roles' => ['admin', 'duty', 'service'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '收机留证'],
+    'return' => ['roles' => ['admin', 'duty', 'service'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '取机留证'],
+];
 
 $route = $_GET['route'] ?? $_POST['route'] ?? '';
 
@@ -17,13 +33,21 @@ try {
         'staff.logout' => fdx_route_staff_logout(),
         'wechat.start' => fdx_route_wechat_start(),
         'wechat.callback' => fdx_route_wechat_callback(),
+        'technician.login' => fdx_route_technician_login(),
+        'technician.auto_login' => fdx_route_technician_auto_login(),
+        'passkey.register_options' => fdx_route_passkey_register_options(),
+        'passkey.register_verify' => fdx_route_passkey_register_verify(),
+        'passkey.login_options' => fdx_route_passkey_login_options(),
+        'passkey.login_verify' => fdx_route_passkey_login_verify(),
         'technician.bind' => fdx_route_technician_bind(),
         'technician.bind_phone' => fdx_route_technician_bind_phone(),
         'technician.orders' => fdx_route_technician_orders(),
         'activities.list' => fdx_route_activities_list(),
+        'activity.current' => fdx_route_activity_current(),
         'activities.create' => fdx_route_activities_create(),
         'activities.set_current' => fdx_route_activities_set_current(),
         'activities.clear_current' => fdx_route_activities_clear_current(),
+        'activities.set_lock' => fdx_route_activities_set_lock(),
         'shift_codes.list' => fdx_route_shift_codes_list(),
         'shift_codes.create' => fdx_route_shift_codes_create(),
         'shift_codes.disable' => fdx_route_shift_codes_disable(),
@@ -35,10 +59,16 @@ try {
         'orders.list' => fdx_route_orders_list(),
         'orders.detail' => fdx_route_orders_detail(),
         'orders.export' => fdx_route_orders_export(),
+        'orders.export_csv' => fdx_route_orders_export_csv(),
+        'orders.tech_stats' => fdx_route_orders_tech_stats(),
         'orders.next_number' => fdx_route_orders_next_number(),
         'orders.create' => fdx_route_orders_create(),
         'orders.update' => fdx_route_orders_update(),
         'orders.cancel' => fdx_route_orders_cancel(),
+        'orders.delete' => fdx_route_orders_delete(),
+        'orders.restore' => fdx_route_orders_restore(),
+        'orders.purge' => fdx_route_orders_purge(),
+        'orders.deletions' => fdx_route_orders_deletions(),
         'orders.assign' => fdx_route_orders_assign(),
         'orders.claim_link' => fdx_route_orders_claim_link(),
         'orders.claim' => fdx_route_orders_claim(),
@@ -48,8 +78,10 @@ try {
         'orders.sms_notice' => fdx_route_orders_sms_notice(),
         'orders.sms_confirm' => fdx_route_orders_sms_confirm(),
         'orders.pickup' => fdx_route_orders_pickup(),
+        'orders.upload_evidence' => fdx_route_orders_upload_evidence(),
+        'evidence.view' => fdx_route_evidence_view(),
         'dashboard.stats' => fdx_route_dashboard_stats(),
-        'health' => fdx_json(true, ['version' => FDX_VERSION], '飞大修 API 正常'),
+        'health' => fdx_json(true, ['version' => FDX_VERSION], '飞扬大修 API 正常'),
         default => fdx_json(false, null, '未知接口', 404),
     };
 } catch (Throwable $e) {
@@ -65,6 +97,240 @@ function fdx_route_auth_me(): never
         'technician' => fdx_current_technician(),
         'wechat' => $_SESSION['wechat'] ?? null,
     ]);
+}
+
+function fdx_route_technician_login(): never
+{
+    fdx_require_method('POST');
+    $input = fdx_input();
+    $account = trim((string) ($input['account'] ?? $input['phone'] ?? $input['email'] ?? ''));
+    $password = (string) ($input['password'] ?? '');
+
+    // 轻量失败限流：同一会话 10 次失败锁 5 分钟
+    $now = time();
+    $fails = $_SESSION['tech_login_fails'] ?? ['count' => 0, 'locked_until' => 0];
+    if ((int) ($fails['locked_until'] ?? 0) > $now) {
+        fdx_json(false, null, '尝试次数过多，请 5 分钟后再试', 429);
+    }
+    if ($account === '' || $password === '') {
+        fdx_json(false, null, '请输入手机号或邮箱，以及统一口令', 422);
+    }
+    if (!password_verify($password, FDX_TECH_PASSWORD_HASH)) {
+        $count = (int) ($fails['count'] ?? 0) + 1;
+        $_SESSION['tech_login_fails'] = [
+            'count' => $count >= 10 ? 0 : $count,
+            'locked_until' => $count >= 10 ? $now + 300 : 0,
+        ];
+        fdx_json(false, null, '统一口令不正确', 401);
+    }
+
+    $pdo = fdx_db();
+    $digits = preg_replace('/\D+/', '', $account);
+    $isPhone = (bool) preg_match('/^1[3-9]\d{9}$/', $digits);
+
+    // 只读主站 fy_users：手机号/邮箱 -> uid，再对齐飞扬大修名册
+    $tech = null;
+    $fyUserId = null;
+    if ($isPhone) {
+        $stmt = $pdo->prepare("SELECT id, phone FROM fy_users WHERE phone = :v AND role = 'technician' LIMIT 1");
+        $stmt->execute([':v' => $digits]);
+    } else {
+        $stmt = $pdo->prepare("SELECT id, phone FROM fy_users WHERE email = :v AND role = 'technician' LIMIT 1");
+        $stmt->execute([':v' => $account]);
+    }
+    $fyUser = $stmt->fetch();
+    if ($fyUser) {
+        $fyUserId = (int) $fyUser['id'];
+        $stmt = $pdo->prepare("
+            SELECT id, display_name, phone, campus
+            FROM fdx_technicians
+            WHERE source_table = 'fy_users' AND source_user_id = :uid AND status = 'active'
+            LIMIT 1
+        ");
+        $stmt->execute([':uid' => $fyUserId]);
+        $tech = $stmt->fetch();
+    }
+
+    // 兜底：历史名册 source_user_id 对不上主站时，直接按名册手机号匹配
+    if (!$tech && $isPhone) {
+        $stmt = $pdo->prepare("
+            SELECT id, display_name, phone, campus
+            FROM fdx_technicians
+            WHERE phone = :phone AND status = 'active'
+            ORDER BY id LIMIT 1
+        ");
+        $stmt->execute([':phone' => $digits]);
+        $tech = $stmt->fetch();
+    }
+    if (!$tech) {
+        fdx_json(false, null, '未找到该技术员，请联系管理员导入名册', 404);
+    }
+
+    // 合成一条本地绑定，使现有 FDXTECH 持久 cookie 恢复逻辑无需改动即可复用
+    $appid = 'local-password';
+    $openid = 'fy:' . ($fyUserId ?: (int) $tech['id']);
+    $pdo->prepare("
+        INSERT INTO fdx_wechat_bindings
+            (technician_id, appid, openid, bind_method, verified_phone, status, bound_at, last_seen_at)
+        VALUES (:tid, :appid, :openid, 'phone', :phone, 'active', NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            technician_id = VALUES(technician_id),
+            status = 'active',
+            verified_phone = VALUES(verified_phone),
+            last_seen_at = NOW()
+    ")->execute([
+        ':tid' => (int) $tech['id'],
+        ':appid' => $appid,
+        ':openid' => $openid,
+        ':phone' => $tech['phone'],
+    ]);
+
+    $_SESSION['wechat'] = ['appid' => $appid, 'openid' => $openid, 'unionid' => null];
+    $_SESSION['technician'] = [
+        'id' => (int) $tech['id'],
+        'display_name' => $tech['display_name'],
+        'phone' => $tech['phone'],
+        'campus' => $tech['campus'],
+    ];
+    $_SESSION['tech_login_fails'] = ['count' => 0, 'locked_until' => 0];
+    fdx_issue_technician_cookie($_SESSION['technician'], $_SESSION['wechat']);
+    fdx_json(true, $_SESSION['technician'], '登录成功');
+}
+
+// 2026-11-28 App 端自动绑定（用户需求）：云上飞扬 App 已登录的技术员
+// 凭主站 token 免口令建立大修技术员会话；名册未收录时按 fy_users 资料自动入册。
+// 身份判定与 technician.login/import_fy_users 一致：fy_users.role = 'technician'。
+function fdx_route_technician_auto_login(): never
+{
+    fdx_require_method('POST');
+    $input = fdx_input();
+    $token = trim((string) ($input['token'] ?? ''));
+    if ($token === '') {
+        fdx_json(false, null, '缺少云上飞扬登录凭据', 422);
+    }
+
+    // 复用主站 token 校验（fy_users 短 token / fy_app_tokens 长效 token）
+    global $pdo;
+    $pdo = fdx_db();
+    require_once __DIR__ . '/../../../utils/token.php';
+    $fyUser = verifyToken($token);
+    if (!is_array($fyUser)) {
+        fdx_json(
+            false,
+            null,
+            $fyUser === 'token_expired' ? '云上飞扬登录已过期，请重新登录' : '云上飞扬登录状态无效，请重新登录',
+            401
+        );
+    }
+    if ((string) ($fyUser['role'] ?? '') !== 'technician') {
+        fdx_json(false, null, '当前云上飞扬账号不是技术员，无法进入技术员工作台', 403);
+    }
+    $phone = preg_replace('/\D+/', '', (string) ($fyUser['phone'] ?? ''));
+    $name = trim((string) ($fyUser['realname'] ?? ''));
+    if ($name === '') {
+        $name = trim((string) ($fyUser['nickname'] ?? ''));
+    }
+    if (!preg_match('/^1[3-9]\d{9}$/', $phone) || $name === '') {
+        fdx_json(false, null, '当前账号缺少有效手机号或姓名，无法自动绑定', 422);
+    }
+
+    // 名册对齐：优先 source_user_id，兜底手机号；均未收录则自动入册。
+    // 不按 status 过滤：inactive 的旧名册行应被自动绑定重新激活
+    // （与 import_fy_users 的 ON DUPLICATE 口径一致），否则裸 INSERT
+    // 会撞唯一键 uk_source_user 返回 500 并泄漏 DB 报错（2026-11-28 审查 P1-2）。
+    $stmt = $pdo->prepare("
+        SELECT id, display_name, phone, campus, status
+        FROM fdx_technicians
+        WHERE source_table = 'fy_users' AND source_user_id = :uid
+        LIMIT 1
+    ");
+    $stmt->execute([':uid' => (int) $fyUser['id']]);
+    $tech = $stmt->fetch();
+    if ($tech && (string) ($tech['status'] ?? 'active') !== 'active') {
+        $pdo->prepare("UPDATE fdx_technicians SET status = 'active', updated_at = NOW() WHERE id = :id")
+            ->execute([':id' => (int) $tech['id']]);
+    }
+    if (!$tech) {
+        $stmt = $pdo->prepare("
+            SELECT id, display_name, phone, campus, status
+            FROM fdx_technicians
+            WHERE phone = :phone
+            ORDER BY id LIMIT 1
+        ");
+        $stmt->execute([':phone' => $phone]);
+        $tech = $stmt->fetch();
+        if ($tech) {
+            // 兜底命中的历史名册补齐 source 归属并激活，后续统一走 source_user_id 口径
+            $pdo->prepare("
+                UPDATE fdx_technicians
+                SET source_table = 'fy_users', source_user_id = :uid, status = 'active', updated_at = NOW()
+                WHERE id = :id
+            ")->execute([
+                ':uid' => (int) $fyUser['id'],
+                ':id' => (int) $tech['id'],
+            ]);
+        }
+    }
+    if (!$tech) {
+        // ON DUPLICATE 防并发首绑撞唯一键；冲突即激活既有行
+        $stmt = $pdo->prepare("
+            INSERT INTO fdx_technicians (
+                source_table, source_user_id, display_name, phone, campus, status
+            ) VALUES (
+                'fy_users', :uid, :name, :phone, :campus, 'active'
+            )
+            ON DUPLICATE KEY UPDATE
+                status = 'active',
+                display_name = VALUES(display_name),
+                phone = VALUES(phone),
+                campus = VALUES(campus),
+                updated_at = NOW()
+        ");
+        $stmt->execute([
+            ':uid' => (int) $fyUser['id'],
+            ':name' => $name,
+            ':phone' => $phone,
+            ':campus' => $fyUser['campus'] ?? null,
+        ]);
+        $stmt = $pdo->prepare("
+            SELECT id, display_name, phone, campus
+            FROM fdx_technicians
+            WHERE source_table = 'fy_users' AND source_user_id = :uid
+            LIMIT 1
+        ");
+        $stmt->execute([':uid' => (int) $fyUser['id']]);
+        $tech = $stmt->fetch();
+    }
+
+    // 绑定记录 + 会话：与 technician.login 同构，appid 区分来源便于审计
+    $appid = 'fy-app-token';
+    $openid = 'fy:' . (int) $fyUser['id'];
+    $pdo->prepare("
+        INSERT INTO fdx_wechat_bindings
+            (technician_id, appid, openid, bind_method, verified_phone, status, bound_at, last_seen_at)
+        VALUES (:tid, :appid, :openid, 'phone', :phone, 'active', NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            technician_id = VALUES(technician_id),
+            status = 'active',
+            verified_phone = VALUES(verified_phone),
+            last_seen_at = NOW()
+    ")->execute([
+        ':tid' => (int) $tech['id'],
+        ':appid' => $appid,
+        ':openid' => $openid,
+        ':phone' => $tech['phone'],
+    ]);
+
+    $_SESSION['wechat'] = ['appid' => $appid, 'openid' => $openid, 'unionid' => null];
+    $_SESSION['technician'] = [
+        'id' => (int) $tech['id'],
+        'display_name' => $tech['display_name'],
+        'phone' => $tech['phone'],
+        'campus' => $tech['campus'],
+    ];
+    $_SESSION['tech_login_fails'] = ['count' => 0, 'locked_until' => 0];
+    fdx_issue_technician_cookie($_SESSION['technician'], $_SESSION['wechat']);
+    fdx_json(true, $_SESSION['technician'], '已自动绑定技术员身份');
 }
 
 function fdx_staff_actor_id(array $staff): ?int
@@ -101,7 +367,9 @@ function fdx_tech_landing_url(?string $claim = null): string
 
 function fdx_wechat_entry_url(?string $claim = null): string
 {
-    return fdx_public_base_url() . '/api/index.php?route=wechat.start&next=' . rawurlencode(fdx_tech_landing_url($claim));
+    // 技术员已改为统一口令登录：二维码直接落到技术员页，不再经过公众号 OAuth。
+    // 扫码后若未登录会显示口令登录框，登录成功自动用 claim token 领取工单。
+    return fdx_tech_landing_url($claim);
 }
 
 function fdx_is_wechat_browser(): bool
@@ -295,7 +563,7 @@ function fdx_route_technician_bind(): never
 
     $wechat = $_SESSION['wechat'] ?? null;
     if (!$wechat || empty($wechat['openid'])) {
-        fdx_json(false, null, '请先从微信服务号进入飞大修', 401);
+        fdx_json(false, null, '请先从微信服务号进入飞扬大修', 401);
     }
 
     $input = fdx_input();
@@ -383,7 +651,7 @@ function fdx_route_technician_bind_phone(): never
 
     $wechat = $_SESSION['wechat'] ?? null;
     if (!$wechat || empty($wechat['openid'])) {
-        fdx_json(false, null, '请先从微信服务号进入飞大修', 401);
+        fdx_json(false, null, '请先从微信服务号进入飞扬大修', 401);
     }
 
     $input = fdx_input();
@@ -511,6 +779,7 @@ function fdx_route_technician_orders(): never
     } else {
         $where .= " AND (a.status = 'active' OR o.status IN ('ready_for_pickup', 'notified', 'completed'))";
     }
+    $where .= " AND o.deleted_at IS NULL";
 
     $stmt = fdx_db()->prepare("
         SELECT
@@ -549,19 +818,45 @@ function fdx_route_technician_orders(): never
         INNER JOIN fdx_orders o ON o.id = a.order_id
         INNER JOIN fdx_activities act ON act.id = o.activity_id
         WHERE {$where}
+          AND o.deleted_at IS NULL
         ORDER BY FIELD(o.status, 'repairing','assigned','ready_for_pickup','notified','waiting_assignment','completed','cancelled'),
                  o.updated_at DESC
         LIMIT 100
     ");
     $stmt->execute($params);
     $orders = $stmt->fetchAll();
+    fdx_attach_evidence_counts($orders);
     foreach ($orders as &$order) {
         $order['boot_password'] = fdx_decrypt_secret($order['boot_password_cipher'] ?? null);
         unset($order['boot_password_cipher']);
     }
     unset($order);
 
-    fdx_json(true, ['orders' => $orders]);
+    // 本活动待接单池：技术员可见还有哪些单没人接（只读，不改变派单权限）
+    $pool = [];
+    $pdo = fdx_db();
+    $activity = fdx_active_activity($pdo);
+    if ($activity) {
+        $stmt = $pdo->prepare("
+            SELECT o.id, o.order_no, o.station_no, o.status, o.customer_name,
+                   o.customer_phone_mask, o.device_type, o.device_model,
+                   o.problem_description, o.service_types, o.created_at
+            FROM fdx_orders o
+            WHERE o.activity_id = :activity_id
+              AND o.deleted_at IS NULL
+              AND o.status = 'waiting_assignment'
+              AND NOT EXISTS (
+                  SELECT 1 FROM fdx_order_assignments a
+                  WHERE a.order_id = o.id AND a.status = 'active'
+              )
+            ORDER BY o.order_no ASC
+            LIMIT 200
+        ");
+        $stmt->execute([':activity_id' => (int) $activity['id']]);
+        $pool = $stmt->fetchAll();
+    }
+
+    fdx_json(true, ['orders' => $orders, 'pool' => $pool]);
 }
 
 function fdx_route_activities_list(): never
@@ -572,11 +867,37 @@ function fdx_route_activities_list(): never
                COUNT(o.id) AS order_count,
                SUM(o.status = 'completed') AS completed_count
         FROM fdx_activities a
-        LEFT JOIN fdx_orders o ON o.activity_id = a.id
+        LEFT JOIN fdx_orders o ON o.activity_id = a.id AND o.deleted_at IS NULL
         GROUP BY a.id
         ORDER BY a.activity_date DESC, a.id DESC
     ");
     fdx_json(true, ['activities' => $stmt->fetchAll()]);
+}
+
+// 2026-11-28 App 端当前活动探测（用户需求）：技术员会话此前没有任何
+// 途径获取「当前活动」（dashboard.stats/activities.list 均需 staff），
+// 只能拿工单上的历史活动名，导致显示了已结束的旧活动。
+// 任何已认证会话（staff 或 technician）均可查询 fdx_active_activity()
+// —— 服务端口径：is_current = 1 AND status = 'active'。
+function fdx_route_activity_current(): never
+{
+    fdx_require_method('GET');
+    // 2026-11-28 二次调整（用户实测）：未登录也应显示当前活动——
+    // 活动名/日期/地点是线下公开信息（机主查询同样免登录），
+    // 游客可读；不返回任何用户数据，无泄露面。
+    $activity = fdx_active_activity(fdx_db());
+    if ($activity === null) {
+        // 无进行中的活动不算错误：App 据此显示空态
+        fdx_json(true, null, '当前没有进行中的大修活动');
+    }
+    fdx_json(true, [
+        'id' => (int) $activity['id'],
+        'name' => (string) $activity['name'],
+        'activity_date' => (string) ($activity['activity_date'] ?? ''),
+        'location' => (string) ($activity['location'] ?? ''),
+        'status' => (string) $activity['status'],
+        'is_locked' => (int) $activity['is_locked'],
+    ]);
 }
 
 function fdx_route_activities_create(): never
@@ -617,6 +938,15 @@ function fdx_route_activities_set_current(): never
     $pdo = fdx_db();
     $pdo->beginTransaction();
     try {
+        // 锁定保护：已锁定的活动不能被切走，除非显式传 force=1 并同时解锁
+        $locked = fdx_locked_activity($pdo);
+        if ($locked !== null && (int) $locked['id'] !== $activityId) {
+            $force = fdx_input_value($input, 'force');
+            if ($force !== '1' && $force !== true && $force !== 1) {
+                $pdo->rollBack();
+                fdx_json(false, null, '当前活动「' . $locked['name'] . '」已锁定，需先解锁才能切换', 423);
+            }
+        }
         $pdo->exec("UPDATE fdx_activities SET is_current = 0");
         $stmt = $pdo->prepare("UPDATE fdx_activities SET is_current = 1, status = 'active' WHERE id = :id");
         $stmt->execute([':id' => $activityId]);
@@ -636,8 +966,41 @@ function fdx_route_activities_clear_current(): never
     fdx_require_method('POST');
     fdx_require_staff(['admin']);
 
+    $locked = fdx_locked_activity(fdx_db());
+    if ($locked !== null) {
+        fdx_json(false, null, '当前活动「' . $locked['name'] . '」已锁定，不能取消；如需切换请先解锁', 423);
+    }
+
     fdx_db()->exec("UPDATE fdx_activities SET is_current = 0 WHERE is_current = 1");
     fdx_json(true, null, '已取消当前大修');
+}
+
+/**
+ * 锁定/解锁活动（仅管理员）
+ * 锁定的活动：不能取消当前、不能被其它活动切走、不能改名、开单入口关闭。
+ */
+function fdx_route_activities_set_lock(): never
+{
+    fdx_require_method('POST');
+    fdx_require_staff(['admin']);
+    $input = fdx_input();
+    $activityId = (int) ($input['activity_id'] ?? 0);
+    $locked = fdx_json_bool(fdx_input_value($input, 'locked', 'is_locked'));
+    if ($activityId <= 0 || $locked === null) {
+        fdx_json(false, null, '参数不正确', 422);
+    }
+
+    $stmt = fdx_db()->prepare("UPDATE fdx_activities SET is_locked = :locked WHERE id = :id");
+    $stmt->execute([':locked' => $locked, ':id' => $activityId]);
+    if ($stmt->rowCount() === 0) {
+        // 可能是值未变化，确认活动是否存在
+        $check = fdx_db()->prepare("SELECT id FROM fdx_activities WHERE id = :id LIMIT 1");
+        $check->execute([':id' => $activityId]);
+        if (!$check->fetch()) {
+            fdx_json(false, null, '活动不存在', 404);
+        }
+    }
+    fdx_json(true, ['id' => $activityId, 'is_locked' => $locked], $locked === 1 ? '活动已锁定' : '活动已解锁');
 }
 
 function fdx_route_shift_codes_list(): never
@@ -945,55 +1308,52 @@ function fdx_route_orders_list(): never
     $status = trim((string) ($_GET['status'] ?? ''));
     $activityId = (int) ($_GET['activity_id'] ?? 0);
     $query = trim((string) ($_GET['q'] ?? ''));
-    $currentOnly = ($_GET['current'] ?? '1') !== '0';
     $limit = min(500, max(1, (int) ($_GET['limit'] ?? 100)));
+    // 回收站视图：仅管理员可看已删除工单
+    $trash = ($_GET['trash'] ?? '') === '1';
+    if ($trash && ($staff['role'] ?? '') !== 'admin') {
+        $trash = false;
+    }
 
-    $where = [];
+    // 条件与归属口径统一走 app/domain.php，避免列表/导出各写一份
     $params = [];
+    $where = fdx_order_query_conditions([
+        'status' => $status,
+        'activity_id' => $activityId,
+        'q' => $query,
+        'order_no' => $_GET['order_no'] ?? '',
+        'current' => $_GET['current'] ?? '1',
+    ], $params, $trash);
+    $orderNoQuery = trim((string) ($_GET['order_no'] ?? ''));
 
-    if ($activityId > 0) {
-        $where[] = 'o.activity_id = :activity_id';
-        $params[':activity_id'] = $activityId;
-        $currentOnly = false;
+    // 总数统计（在追加排序参数之前执行，参数集保持一致）
+    $countSql = "SELECT COUNT(*) FROM fdx_orders o
+        INNER JOIN fdx_activities act ON act.id = o.activity_id
+        " . fdx_order_owner_join_sql();
+    if ($where) {
+        $countSql .= ' WHERE ' . implode(' AND ', $where);
     }
-
-    if ($status !== '') {
-        $where[] = 'o.status = :status';
-        $params[':status'] = $status;
-    }
-
-    if ($query !== '') {
-        $where[] = "(
-            o.order_no LIKE :q
-            OR o.customer_name LIKE :q
-            OR o.customer_phone LIKE :q
-            OR o.customer_phone_mask LIKE :q
-            OR o.backup_phone LIKE :q
-            OR o.device_model LIKE :q
-            OR o.problem_description LIKE :q
-            OR tech.display_name LIKE :q
-        )";
-        $params[':q'] = '%' . $query . '%';
-    }
-
-    if ($currentOnly) {
-        $where[] = 'act.is_current = 1';
-    }
+    $countStmt = fdx_db()->prepare($countSql);
+    $countStmt->execute($params);
+    $total = (int) $countStmt->fetchColumn();
 
     $sql = fdx_order_select_sql();
     if ($where) {
         $sql .= ' WHERE ' . implode(' AND ', $where);
     }
-    $sql .= ' ORDER BY o.created_at DESC LIMIT ' . $limit;
+    $rankSql = fdx_order_search_rank_sql($query, $params);
+    $sql .= ' ORDER BY ' . $rankSql . ($orderNoQuery !== '' ? 'CHAR_LENGTH(o.order_no) ASC, o.order_no ASC, ' : '') . 'o.created_at DESC LIMIT ' . $limit;
 
     $stmt = fdx_db()->prepare($sql);
     $stmt->execute($params);
     $orders = $stmt->fetchAll();
+    fdx_attach_evidence_counts($orders);
+    fdx_attach_sms_state($orders);
     foreach ($orders as &$order) {
         unset($order['boot_password_cipher']);
     }
     unset($order);
-    fdx_json(true, ['orders' => $orders]);
+    fdx_json(true, ['orders' => $orders, 'total' => $total, 'truncated' => $total > count($orders)]);
 }
 
 function fdx_route_orders_customer_lookup(): never
@@ -1011,6 +1371,8 @@ function fdx_route_orders_customer_lookup(): never
             o.order_no,
             o.status,
             o.customer_phone_mask,
+            o.customer_phone,
+            o.backup_phone,
             o.device_type,
             o.device_model,
             o.problem_description,
@@ -1025,12 +1387,21 @@ function fdx_route_orders_customer_lookup(): never
         INNER JOIN fdx_activities act ON act.id = o.activity_id
         LEFT JOIN fdx_order_assignments ta ON ta.order_id = o.id AND ta.status = 'active'
         LEFT JOIN fdx_technicians tech ON tech.id = ta.technician_id
-        WHERE o.customer_phone = :phone
+        WHERE (o.customer_phone = :phone OR o.backup_phone = :backup_phone)
+          AND o.deleted_at IS NULL
         ORDER BY o.created_at DESC
         LIMIT 50
     ");
-    $stmt->execute([':phone' => $phone]);
+    $stmt->execute([':phone' => $phone, ':backup_phone' => $phone]);
     $orders = $stmt->fetchAll();
+    foreach ($orders as &$order) {
+        $order['matched_by_backup'] = (string) ($order['backup_phone'] ?? '') === $phone ? 1 : 0;
+        $order['backup_phone_mask'] = empty($order['backup_phone'])
+            ? null
+            : fdx_mask_phone((string) $order['backup_phone']);
+        unset($order['backup_phone'], $order['customer_phone']);
+    }
+    unset($order);
 
     fdx_json(true, [
         'phone_mask' => fdx_mask_phone($phone),
@@ -1113,6 +1484,19 @@ function fdx_order_detail_payload(int $orderId): array
     ");
     $smsLogs->execute([':order_id' => $orderId]);
 
+    $evidenceStmt = fdx_db()->prepare("
+        SELECT id, order_id, node, media_type, file_name, mime_type, file_size, note, created_at
+        FROM fdx_evidence
+        WHERE order_id = :order_id AND is_deleted = 0
+        ORDER BY id ASC
+    ");
+    $evidenceStmt->execute([':order_id' => $orderId]);
+    $evidenceRows = [];
+    foreach ($evidenceStmt->fetchAll() as $row) {
+        $row['url'] = 'api/index.php?route=evidence.view&id=' . (int) $row['id'];
+        $evidenceRows[] = $row;
+    }
+
     return [
         'order' => $order,
         'assignments' => $assignments->fetchAll(),
@@ -1120,6 +1504,7 @@ function fdx_order_detail_payload(int $orderId): array
         'pickup_records' => $pickups->fetchAll(),
         'events' => $events->fetchAll(),
         'sms_logs' => $smsLogs->fetchAll(),
+        'evidence' => $evidenceRows,
     ];
 }
 
@@ -1144,7 +1529,232 @@ function fdx_route_orders_export(): never
         fdx_send_html_download($filename, fdx_render_orders_export([$payloads[0]]));
     }
 
-    fdx_send_zip_download('飞大修工单批量导出-' . date('Ymd-His') . '.zip', fdx_export_zip_entries($payloads));
+    fdx_send_zip_download('飞扬大修工单批量导出-' . date('Ymd-His') . '.zip', fdx_export_zip_entries($payloads));
+}
+
+/**
+ * 技术员接单统计（2026-11-17）
+ *
+ * 与 /public/admin/#/stats 的"接单统计"同格式：排名 / ID / 技术员 / 校区 / 手机号 / 接单量 / 志愿时长。
+ * 但数据源是飞扬大修的 fdx_orders（老页面读的是 fy_workorders，两套系统不通用）。
+ *
+ * 归属口径复用 fdx_order_owner_join_sql()：转单后归最后一次接手人，
+ * 与后台列表、CSV 明细完全一致。0041 归李靖僖，不计入陈书成。
+ *
+ * 统计范围：status='completed' 的工单（对应老页面的 repair_status='Done'）。
+ * 时间口径：默认按活动（activity_id）；也可传 start/end 按 created_at 过滤。
+ * 志愿时长沿用老规则：接单量 × 2 小时。
+ */
+function fdx_route_orders_tech_stats(): never
+{
+    fdx_require_method('GET');
+    fdx_require_staff(['admin', 'duty', 'viewer']);
+
+    $activityId = (int) ($_GET['activity_id'] ?? 0);
+    $start = trim((string) ($_GET['start'] ?? ''));
+    $end = trim((string) ($_GET['end'] ?? ''));
+
+    $where = ["o.deleted_at IS NULL", "o.status = 'completed'"];
+    $params = [];
+
+    if ($activityId > 0) {
+        $where[] = 'o.activity_id = :activity_id';
+        $params[':activity_id'] = $activityId;
+    }
+
+    if ($start !== '' || $end !== '') {
+        if ($start !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $start)) {
+            fdx_json(false, null, '起始日期格式应为 YYYY-MM-DD', 422);
+        }
+        if ($end !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $end)) {
+            fdx_json(false, null, '结束日期格式应为 YYYY-MM-DD', 422);
+        }
+        if ($start !== '') {
+            $where[] = 'o.created_at >= :start_at';
+            $params[':start_at'] = $start . ' 00:00:00';
+        }
+        if ($end !== '') {
+            $where[] = 'o.created_at <= :end_at';
+            $params[':end_at'] = $end . ' 23:59:59';
+        }
+    }
+
+    $sql = "
+        SELECT
+            tech.id AS technician_id,
+            tech.display_name AS nickname,
+            tech.phone AS phone,
+            tech.campus AS campus,
+            COUNT(o.id) AS order_count
+        FROM fdx_orders o
+        INNER JOIN fdx_activities act ON act.id = o.activity_id
+        " . fdx_order_owner_join_sql() . "
+        WHERE " . implode(' AND ', $where) . "
+          AND tech.id IS NOT NULL
+        GROUP BY tech.id
+        ORDER BY order_count DESC, tech.id ASC
+    ";
+
+    $stmt = fdx_db()->prepare($sql);
+    $stmt->execute($params);
+    $raw = $stmt->fetchAll();
+
+    // 跳跃排名（1,1,3 式），与老页面一致
+    $rows = [];
+    $rank = 0;
+    $actualRank = 0;
+    $lastCount = null;
+    foreach ($raw as $row) {
+        $actualRank++;
+        $count = (int) $row['order_count'];
+        if ($lastCount !== $count) {
+            $rank = $actualRank;
+            $lastCount = $count;
+        }
+        $rows[] = [
+            'id' => (int) $row['technician_id'],
+            'nickname' => (string) $row['nickname'],
+            'phone' => (string) ($row['phone'] ?? ''),
+            'campus' => (string) ($row['campus'] ?? ''),
+            'order_count' => $count,
+            'hours' => $count * 2,
+            'rank' => $rank,
+        ];
+    }
+
+    // 汇总（便于页头显示，也方便核对总数）
+    $totalOrders = 0;
+    foreach ($rows as $row) {
+        $totalOrders += $row['order_count'];
+    }
+
+    $activity = null;
+    if ($activityId > 0) {
+        $actStmt = fdx_db()->prepare("SELECT id, name, activity_date FROM fdx_activities WHERE id = :id LIMIT 1");
+        $actStmt->execute([':id' => $activityId]);
+        $activity = $actStmt->fetch() ?: null;
+    }
+
+    fdx_json(true, [
+        'activity' => $activity,
+        'start' => $start,
+        'end' => $end,
+        'rows' => $rows,
+        'summary' => [
+            'technicians' => count($rows),
+            'orders' => $totalOrders,
+        ],
+    ]);
+}
+
+/**
+ * CSV 表格导出（2026-11-17）
+ *
+ * 归属口径与技术员列完全复用 fdx_order_select_sql()（最后一次接手人），
+ * 与后台列表、ZIP 导出保持同一份逻辑；另附"经手人"列显示转单链，不影响归属。
+ *
+ * 注意：CSV 只含工单结构化字段，不含签名图片与留证文件——
+ * 需要签名原件请用 orders.export（HTML/ZIP）。
+ * 手机号在 CSV 里保留完整值（管理员导出留档用），不脱敏。
+ */
+function fdx_route_orders_export_csv(): never
+{
+    fdx_require_method('GET');
+    fdx_require_staff(['admin']);
+
+    $params = [];
+    $where = fdx_order_query_conditions([
+        'status' => trim((string) ($_GET['status'] ?? '')),
+        'activity_id' => (int) ($_GET['activity_id'] ?? 0),
+        'q' => trim((string) ($_GET['q'] ?? '')),
+        'order_no' => $_GET['order_no'] ?? '',
+        'current' => $_GET['current'] ?? '1',
+    ], $params, false);
+
+    $limit = min(2000, max(1, (int) ($_GET['limit'] ?? 2000)));
+
+    $sql = fdx_order_select_sql();
+    if ($where) {
+        $sql .= ' WHERE ' . implode(' AND ', $where);
+    }
+    // 与技术员列表排序无关；导出按活动+编号顺序，方便人工核对
+    $sql .= ' ORDER BY o.activity_id DESC, o.order_no ASC LIMIT ' . $limit;
+
+    $stmt = fdx_db()->prepare($sql);
+    $stmt->execute($params);
+    $orders = $stmt->fetchAll();
+
+    fdx_attach_technician_history($orders);
+    fdx_attach_evidence_counts($orders);
+
+    $columns = [
+        '活动' => static fn (array $o): string => (string) ($o['activity_name'] ?? ''),
+        '活动日期' => static fn (array $o): string => (string) ($o['activity_date'] ?? ''),
+        '工单编号' => static fn (array $o): string => (string) ($o['order_no'] ?? ''),
+        '状态' => static fn (array $o): string => fdx_status_label((string) ($o['status'] ?? '')),
+        '归属技术员' => static fn (array $o): string => (string) ($o['technician_name'] ?? '未分配'),
+        '技术员手机号' => static fn (array $o): string => (string) ($o['technician_phone'] ?? ''),
+        '经手人' => static fn (array $o): string => fdx_technician_chain($o),
+        '录入位置' => static fn (array $o): string => ($o['station_no'] ?? '') !== '' ? ($o['station_no'] . '号位') : '',
+        '机主姓名' => static fn (array $o): string => (string) ($o['customer_name'] ?? ''),
+        '机主手机号' => static fn (array $o): string => (string) ($o['customer_phone'] ?? ''),
+        '备用电话' => static fn (array $o): string => (string) ($o['backup_phone'] ?? ''),
+        'QQ' => static fn (array $o): string => (string) ($o['customer_qq'] ?? ''),
+        '性别' => static fn (array $o): string => (string) ($o['gender'] ?? ''),
+        '学院' => static fn (array $o): string => (string) ($o['college'] ?? ''),
+        '宿舍' => static fn (array $o): string => (string) ($o['dormitory'] ?? ''),
+        '学号' => static fn (array $o): string => (string) ($o['student_id'] ?? ''),
+        '设备类型' => static fn (array $o): string => (string) ($o['device_type'] ?? ''),
+        '品牌型号' => static fn (array $o): string => (string) ($o['device_model'] ?? ''),
+        '外带附件' => static fn (array $o): string => (string) ($o['accessories'] ?? ''),
+        '外观及硬件损坏' => static fn (array $o): string => (string) ($o['existing_damage'] ?? ''),
+        '服务项目' => static fn (array $o): string => fdx_export_service_types($o['service_types'] ?? null),
+        '保修状态' => static fn (array $o): string => ((int) ($o['confirmed_out_of_warranty'] ?? 0) === 1 ? '已过保' : '保修期内'),
+        '允许重装系统' => static fn (array $o): string => fdx_export_bool($o['allow_reinstall'] ?? null),
+        '允许清空硬盘' => static fn (array $o): string => fdx_export_bool($o['allow_format'] ?? null),
+        '重要数据' => static fn (array $o): string => (string) ($o['important_data'] ?? ''),
+        '故障描述' => static fn (array $o): string => (string) ($o['problem_description'] ?? ''),
+        '维修要求' => static fn (array $o): string => (string) ($o['repair_notes'] ?? ''),
+        '备注' => static fn (array $o): string => (string) ($o['notes'] ?? ''),
+        '留证数量' => static fn (array $o): string => (string) fdx_evidence_total_of($o),
+        '创建时间' => static fn (array $o): string => (string) ($o['created_at'] ?? ''),
+        '完成时间' => static fn (array $o): string => (string) ($o['completed_at'] ?? ''),
+    ];
+
+    $filename = '飞扬大修工单-' . date('Ymd-His') . '.csv';
+
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="feidaxiu-orders.csv"; filename*=UTF-8\'\'' . rawurlencode($filename));
+    header('Cache-Control: no-store');
+
+    $out = fopen('php://output', 'w');
+    // BOM：让 Excel 正确识别 UTF-8，否则中文乱码
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, array_keys($columns), ',', '"', '');
+    foreach ($orders as $order) {
+        $row = [];
+        foreach ($columns as $getter) {
+            $row[] = $getter($order);
+        }
+        fputcsv($out, $row, ',', '"', '');
+    }
+    fclose($out);
+    exit;
+}
+
+function fdx_evidence_total_of(array $order): int
+{
+    $counts = $order['evidence_counts'] ?? null;
+    if (!is_array($counts)) {
+        return 0;
+    }
+    $total = 0;
+    foreach ($counts as $row) {
+        if (is_array($row)) {
+            $total += (int) ($row['total'] ?? 0);
+        }
+    }
+    return $total;
 }
 
 function fdx_export_order_ids_from_query(): array
@@ -1155,34 +1765,13 @@ function fdx_export_order_ids_from_query(): array
     $currentOnly = ($_GET['current'] ?? '1') !== '0';
     $limit = min(500, max(1, (int) ($_GET['limit'] ?? 500)));
 
-    $where = [];
-    $params = [];
-
-    if ($activityId > 0) {
-        $where[] = 'o.activity_id = :activity_id';
-        $params[':activity_id'] = $activityId;
-        $currentOnly = false;
-    }
-    if ($status !== '') {
-        $where[] = 'o.status = :status';
-        $params[':status'] = $status;
-    }
-    if ($query !== '') {
-        $where[] = "(
-            o.order_no LIKE :q
-            OR o.customer_name LIKE :q
-            OR o.customer_phone LIKE :q
-            OR o.customer_phone_mask LIKE :q
-            OR o.backup_phone LIKE :q
-            OR o.device_model LIKE :q
-            OR o.problem_description LIKE :q
-            OR tech.display_name LIKE :q
-        )";
-        $params[':q'] = '%' . $query . '%';
-    }
-    if ($currentOnly) {
-        $where[] = 'act.is_current = 1';
-    }
+    $where = fdx_order_query_conditions([
+        'status' => $status,
+        'activity_id' => $activityId,
+        'q' => $query,
+        'order_no' => $_GET['order_no'] ?? '',
+        'current' => $_GET['current'] ?? '1',
+    ], $params, false);
 
     $sql = fdx_order_select_sql();
     if ($where) {
@@ -1295,6 +1884,19 @@ function fdx_export_bool(mixed $value): string
     return (int) $value === 1 ? '是' : '否';
 }
 
+function fdx_status_label_map(): array
+{
+    return [
+        'waiting_assignment' => '待技术员接机',
+        'assigned' => '已分配',
+        'repairing' => '维修中',
+        'ready_for_pickup' => '待通知',
+        'notified' => '待取机',
+        'completed' => '已完成',
+        'cancelled' => '已取消',
+    ];
+}
+
 function fdx_status_label(string $status): string
 {
     return [
@@ -1380,8 +1982,8 @@ function fdx_first_signed_record(array $records, string $field): ?array
 function fdx_render_orders_export(array $payloads): string
 {
     $title = count($payloads) === 1
-        ? '飞大修工单'
-        : '飞大修工单批量导出';
+        ? '飞扬大修工单'
+        : '飞扬大修工单批量导出';
     $html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>' . fdx_h($title) . '</title>';
     $html .= '<style>
       *{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#172033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}.export-shell{padding:24px}.work-order{width:min(980px,100%);margin:0 auto 24px;padding:28px;border:1px solid #d9e0ea;border-radius:10px;background:#fff;box-shadow:0 14px 36px rgba(23,32,51,.08)}.order-head{display:flex;justify-content:space-between;gap:18px;border-bottom:2px solid #172033;padding-bottom:16px;margin-bottom:18px}.order-head h1{margin:0;font-size:28px}.order-head p{margin:6px 0 0;color:#5d6a7e;font-weight:700}.status{display:inline-flex;align-items:center;height:32px;border-radius:999px;padding:0 12px;background:#edf7fb;color:#176b87;font-weight:800}.section{margin-top:18px}.section h2{margin:0 0 10px;font-size:18px}.info-table,.record-table{width:100%;border-collapse:collapse}.info-table th,.info-table td,.record-table th,.record-table td{border:1px solid #d9e0ea;padding:9px 10px;vertical-align:top;text-align:left;line-height:1.55}.info-table th{width:150px;background:#f6f8fb;color:#5d6a7e}.record-table th{background:#f6f8fb;color:#5d6a7e}.signature-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.signature-box{min-height:150px;border:1px solid #d9e0ea;border-radius:8px;padding:12px;background:#fbfcfe}.signature-box strong{display:block;margin-bottom:8px}.signature-img{display:block;max-width:100%;max-height:180px;object-fit:contain;background:#fff}.empty-signature{display:grid;min-height:112px;place-items:center;color:#5d6a7e;border:1px dashed #cbd5e1;border-radius:8px;background:#fff}.muted{color:#5d6a7e}.page-break{page-break-after:always}@media print{body{background:#fff}.export-shell{padding:0}.work-order{width:100%;margin:0;padding:18mm;border:0;border-radius:0;box-shadow:none;page-break-after:always}.work-order:last-child{page-break-after:auto}.signature-grid{grid-template-columns:1fr 1fr}}@media(max-width:720px){.export-shell{padding:12px}.work-order{padding:16px}.order-head,.signature-grid{display:grid;grid-template-columns:1fr}.info-table th{width:110px}}
@@ -1426,7 +2028,7 @@ function fdx_render_export_order(array $payload): string
         '外带附件' => $order['accessories'] ?? '未填',
         '外观及硬件损坏' => $order['existing_damage'] ?? '未填',
         '服务' => fdx_export_service_types($order['service_types'] ?? null),
-        '确认过保' => ((int) ($order['confirmed_out_of_warranty'] ?? 0) === 1 ? '已确认' : '未确认'),
+        '保修状态' => ((int) ($order['confirmed_out_of_warranty'] ?? 0) === 1 ? '已过保' : '保修期内'),
         '允许重装系统' => fdx_export_bool($order['allow_reinstall'] ?? null),
         '允许清空硬盘' => fdx_export_bool($order['allow_format'] ?? null),
         '重要数据' => $order['important_data'] ?? '未填',
@@ -1437,7 +2039,7 @@ function fdx_render_export_order(array $payload): string
         '更新时间' => $order['updated_at'] ?? '',
     ];
 
-    $html = '<section class="work-order"><div class="order-head"><div><h1>飞大修工单 ' . fdx_h($order['order_no'] ?? '') . '</h1><p>' . fdx_h($activity) . '</p></div><span class="status">' . fdx_h(fdx_status_label((string) ($order['status'] ?? ''))) . '</span></div>';
+    $html = '<section class="work-order"><div class="order-head"><div><h1>飞扬大修工单 ' . fdx_h($order['order_no'] ?? '') . '</h1><p>' . fdx_h($activity) . '</p></div><span class="status">' . fdx_h(fdx_status_label((string) ($order['status'] ?? ''))) . '</span></div>';
     $html .= '<section class="section"><h2>订单信息</h2><table class="info-table"><tbody>';
     foreach ($fields as $label => $value) {
         $html .= '<tr><th>' . fdx_h($label) . '</th><td>' . fdx_export_multiline($value) . '</td></tr>';
@@ -1508,6 +2110,10 @@ function fdx_route_orders_next_number(): never
 
     $stationNo = fdx_station_from_input($_GET['station_no'] ?? $_GET['position'] ?? null);
     $pdo = fdx_db();
+    $closedReason = fdx_intake_closed_reason($pdo);
+    if ($closedReason !== null) {
+        fdx_json(false, null, $closedReason, 423);
+    }
     $activity = fdx_active_activity($pdo);
     if (!$activity) {
         fdx_json(false, null, '请先设置当前活动', 422);
@@ -1658,11 +2264,7 @@ function fdx_route_orders_create(): never
 
     $confirmedOutOfWarranty = fdx_json_bool(
         fdx_input_value($input, 'confirmed_out_of_warranty', 'out_of_warranty_confirmed', 'warranty_confirmed')
-    );
-    if ($confirmedOutOfWarranty !== 1) {
-        fdx_json(false, null, '请确认设备已过保', 422);
-    }
-
+    ) ?? 0;
     $stationNo = fdx_station_from_input($required['录入位置']);
     $serviceTypes = fdx_normalize_service_types($input);
     $notes = fdx_text_value($input, 'notes', 'intake_notes');
@@ -1671,6 +2273,10 @@ function fdx_route_orders_create(): never
     $activityId = 0;
     $pdo->beginTransaction();
     try {
+        $closedReason = fdx_intake_closed_reason($pdo);
+        if ($closedReason !== null) {
+            throw new RuntimeException($closedReason);
+        }
         $activity = fdx_active_activity($pdo);
         if (!$activity) {
             throw new RuntimeException('请先设置当前活动');
@@ -1727,7 +2333,7 @@ function fdx_route_orders_create(): never
             ':boot_password_cipher' => fdx_encrypt_secret(fdx_text_value($input, 'login_password', 'boot_password')),
             ':accessories' => fdx_text_value($input, 'accessories'),
             ':existing_damage' => fdx_text_value($input, 'existing_damage'),
-            ':confirmed_out_of_warranty' => 1,
+            ':confirmed_out_of_warranty' => $confirmedOutOfWarranty,
             ':service_types' => $serviceTypes ? json_encode($serviceTypes, JSON_UNESCAPED_UNICODE) : null,
             ':allow_reinstall' => fdx_json_bool(fdx_input_value($input, 'allow_system_reinstall', 'allow_reinstall')),
             ':allow_format' => fdx_json_bool(fdx_input_value($input, 'allow_disk_format', 'allow_format')),
@@ -1743,7 +2349,7 @@ function fdx_route_orders_create(): never
         $orderId = (int) $pdo->lastInsertId();
         fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_created', null, 'waiting_assignment', [
             'station_no' => $stationNo,
-            'confirmed_out_of_warranty' => true,
+            'confirmed_out_of_warranty' => $confirmedOutOfWarranty === 1,
         ]);
         $pdo->commit();
         fdx_json(true, ['id' => $orderId, 'order_no' => $orderNo, 'order_number' => $orderNo], '订单已创建');
@@ -1805,14 +2411,19 @@ function fdx_route_orders_update(): never
 
     $confirmedOutOfWarranty = fdx_json_bool(
         fdx_input_value($input, 'confirmed_out_of_warranty', 'out_of_warranty_confirmed', 'warranty_confirmed')
-    );
-    if ($confirmedOutOfWarranty !== 1) {
-        fdx_json(false, null, '请确认设备已过保', 422);
-    }
-
+    ) ?? 0;
     $stationNo = fdx_station_from_input($required['录入位置']);
     $serviceTypes = fdx_normalize_service_types($input);
     $notes = fdx_text_value($input, 'notes', 'intake_notes');
+    // 管理员手动纠正状态（2026-11-17）：允许改状态但不允许借编辑把工单改回已删除
+    $requestedStatus = trim((string) (fdx_input_value($input, 'status') ?? ''));
+    $statusColumns = '';
+    if ($requestedStatus !== '') {
+        if (!array_key_exists($requestedStatus, fdx_status_label_map())) {
+            fdx_json(false, null, '订单状态不正确', 422);
+        }
+        $statusColumns = ", status = :status, completed_at = :completed_at, cancelled_at = :cancelled_at";
+    }
     $pdo = fdx_db();
     $pdo->beginTransaction();
     try {
@@ -1843,6 +2454,7 @@ function fdx_route_orders_update(): never
                 repair_notes = :repair_notes,
                 notes = :notes,
                 intake_notes = :intake_notes
+                {$statusColumns}
             WHERE id = :id
         ");
         $stmt->execute([
@@ -1861,7 +2473,7 @@ function fdx_route_orders_update(): never
             ':boot_password_cipher' => fdx_encrypt_secret(fdx_text_value($input, 'login_password', 'boot_password')),
             ':accessories' => fdx_text_value($input, 'accessories'),
             ':existing_damage' => fdx_text_value($input, 'existing_damage'),
-            ':confirmed_out_of_warranty' => 1,
+            ':confirmed_out_of_warranty' => $confirmedOutOfWarranty,
             ':service_types' => $serviceTypes ? json_encode($serviceTypes, JSON_UNESCAPED_UNICODE) : null,
             ':allow_reinstall' => fdx_json_bool(fdx_input_value($input, 'allow_system_reinstall', 'allow_reinstall')),
             ':allow_format' => fdx_json_bool(fdx_input_value($input, 'allow_disk_format', 'allow_format')),
@@ -1871,8 +2483,18 @@ function fdx_route_orders_update(): never
             ':notes' => $notes,
             ':intake_notes' => fdx_text_value($input, 'intake_notes') ?? $notes,
             ':id' => $orderId,
-        ]);
-        fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_updated', $order['status'], $order['status']);
+        ] + ($requestedStatus !== '' ? [
+            ':status' => $requestedStatus,
+            ':completed_at' => $requestedStatus === 'completed' ? ($order['completed_at'] ?: date('Y-m-d H:i:s')) : null,
+            ':cancelled_at' => $requestedStatus === 'cancelled' ? ($order['cancelled_at'] ?: date('Y-m-d H:i:s')) : null,
+        ] : []));
+        if ($requestedStatus !== '' && $requestedStatus !== (string) $order['status']) {
+            fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_status_corrected', $order['status'], $requestedStatus, [
+                'source' => 'admin_edit',
+            ]);
+        } else {
+            fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_updated', $order['status'], $order['status']);
+        }
         $pdo->commit();
         fdx_json(true, null, '订单已保存');
     } catch (Throwable $e) {
@@ -1923,6 +2545,224 @@ function fdx_route_orders_cancel(): never
         $pdo->rollBack();
         throw $e;
     }
+}
+
+/**
+ * 工单删除审计：写 fdx_order_deletions
+ * 彻底删除会级联清空明细，审计表是唯一留痕，必须与删除动作同事务提交。
+ */
+function fdx_record_order_deletion(PDO $pdo, array $order, string $action, string $reason, ?int $actorId, string $actorName, int $evidenceCount = 0): void
+{
+    $stmt = $pdo->prepare("
+        INSERT INTO fdx_order_deletions (
+            order_id, order_no, activity_id, activity_name, customer_name, customer_phone_mask,
+            device_summary, status, evidence_count, action, reason, actor_id, actor_name
+        ) VALUES (
+            :order_id, :order_no, :activity_id, :activity_name, :customer_name, :customer_phone_mask,
+            :device_summary, :status, :evidence_count, :action, :reason, :actor_id, :actor_name
+        )
+    ");
+    $device = trim((string) ($order['device_type'] ?? '') . ' ' . (string) ($order['device_model'] ?? ''));
+    $stmt->execute([
+        ':order_id' => (int) $order['id'],
+        ':order_no' => (string) ($order['order_no'] ?? ''),
+        ':activity_id' => (int) ($order['activity_id'] ?? 0),
+        ':activity_name' => (string) ($order['activity_name'] ?? ''),
+        ':customer_name' => (string) ($order['customer_name'] ?? ''),
+        ':customer_phone_mask' => (string) ($order['customer_phone_mask'] ?? ''),
+        ':device_summary' => mb_substr($device, 0, 200),
+        ':status' => (string) ($order['status'] ?? ''),
+        ':evidence_count' => $evidenceCount,
+        ':action' => $action,
+        ':reason' => $reason !== '' ? mb_substr($reason, 0, 255) : null,
+        ':actor_id' => $actorId,
+        ':actor_name' => mb_substr($actorName, 0, 80),
+    ]);
+}
+
+function fdx_count_order_evidence(PDO $pdo, int $orderId): int
+{
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM fdx_evidence WHERE order_id = :id AND is_deleted = 0");
+    $stmt->execute([':id' => $orderId]);
+    return (int) $stmt->fetchColumn();
+}
+
+/**
+ * 软删除：工单进回收站，数据与留证文件全部保留，可恢复。
+ */
+function fdx_route_orders_delete(): never
+{
+    fdx_require_method('POST');
+    $staff = fdx_require_staff(['admin']);
+    $input = fdx_input();
+    $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
+    if ($orderId <= 0) {
+        fdx_json(false, null, '订单 ID 不正确', 422);
+    }
+    $reason = fdx_text_value($input, 'reason') ?? '';
+
+    $pdo = fdx_db();
+    $pdo->beginTransaction();
+    try {
+        $order = fdx_find_order_for_update($pdo, $orderId);
+        $evidenceCount = fdx_count_order_evidence($pdo, $orderId);
+
+        $pdo->prepare("
+            UPDATE fdx_orders
+            SET deleted_at = NOW(), deleted_by = :deleted_by, delete_reason = :reason
+            WHERE id = :id
+        ")->execute([
+            ':deleted_by' => fdx_staff_actor_id($staff),
+            ':reason' => $reason !== '' ? mb_substr($reason, 0, 255) : null,
+            ':id' => $orderId,
+        ]);
+        $pdo->prepare("
+            UPDATE fdx_order_assignments
+            SET status = 'closed', released_at = COALESCE(released_at, NOW())
+            WHERE order_id = :order_id AND status = 'active'
+        ")->execute([':order_id' => $orderId]);
+
+        fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_deleted', $order['status'], $order['status'], [
+            'reason' => $reason,
+            'evidence_count' => $evidenceCount,
+            'mode' => 'soft',
+        ]);
+        fdx_record_order_deletion($pdo, $order, 'soft_delete', $reason, fdx_staff_actor_id($staff), (string) ($staff['display_name'] ?? $staff['username'] ?? ''), $evidenceCount);
+        $pdo->commit();
+        fdx_json(true, ['id' => $orderId, 'evidence_count' => $evidenceCount], '工单已移入回收站（可恢复）');
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
+ * 从回收站恢复。
+ */
+function fdx_route_orders_restore(): never
+{
+    fdx_require_method('POST');
+    $staff = fdx_require_staff(['admin']);
+    $input = fdx_input();
+    $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
+    if ($orderId <= 0) {
+        fdx_json(false, null, '订单 ID 不正确', 422);
+    }
+
+    $pdo = fdx_db();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare("SELECT * FROM fdx_orders WHERE id = :id FOR UPDATE");
+        $stmt->execute([':id' => $orderId]);
+        $order = $stmt->fetch();
+        if (!$order) {
+            throw new RuntimeException('订单不存在');
+        }
+        if (empty($order['deleted_at'])) {
+            $pdo->commit();
+            fdx_json(true, null, '该工单不在回收站');
+        }
+
+        $activityStmt = $pdo->prepare("SELECT name FROM fdx_activities WHERE id = :id LIMIT 1");
+        $activityStmt->execute([':id' => (int) $order['activity_id']]);
+        $order['activity_name'] = (string) ($activityStmt->fetchColumn() ?: '');
+
+        $pdo->prepare("
+            UPDATE fdx_orders
+            SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL
+            WHERE id = :id
+        ")->execute([':id' => $orderId]);
+
+        fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_restored', $order['status'], $order['status']);
+        fdx_record_order_deletion($pdo, $order, 'restore', '', fdx_staff_actor_id($staff), (string) ($staff['display_name'] ?? $staff['username'] ?? ''), fdx_count_order_evidence($pdo, $orderId));
+        $pdo->commit();
+        fdx_json(true, ['id' => $orderId], '工单已恢复');
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
+ * 彻底删除：仅在回收站内的工单可执行。
+ * 会删除留证记录与磁盘文件、工单及全部明细（外键级联），不可恢复。
+ * 要求请求体里带上 order_no 做二次确认，防止误触。
+ */
+function fdx_route_orders_purge(): never
+{
+    fdx_require_method('POST');
+    $staff = fdx_require_staff(['admin']);
+    $input = fdx_input();
+    $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
+    $confirmNo = trim((string) ($input['order_no'] ?? ''));
+    if ($orderId <= 0) {
+        fdx_json(false, null, '订单 ID 不正确', 422);
+    }
+
+    $pdo = fdx_db();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare("SELECT * FROM fdx_orders WHERE id = :id FOR UPDATE");
+        $stmt->execute([':id' => $orderId]);
+        $order = $stmt->fetch();
+        if (!$order) {
+            throw new RuntimeException('订单不存在');
+        }
+        if (empty($order['deleted_at'])) {
+            throw new RuntimeException('请先移入回收站，再执行彻底删除');
+        }
+        if ($confirmNo === '' || $confirmNo !== (string) $order['order_no']) {
+            throw new RuntimeException('工单编号确认不一致，已取消彻底删除');
+        }
+
+        $activityStmt = $pdo->prepare("SELECT name FROM fdx_activities WHERE id = :id LIMIT 1");
+        $activityStmt->execute([':id' => (int) $order['activity_id']]);
+        $order['activity_name'] = (string) ($activityStmt->fetchColumn() ?: '');
+
+        // 1) 先取留证清单，删记录后删文件
+        $evidenceStmt = $pdo->prepare("SELECT * FROM fdx_evidence WHERE order_id = :id");
+        $evidenceStmt->execute([':id' => $orderId]);
+        $evidenceRows = $evidenceStmt->fetchAll();
+        $pdo->prepare("DELETE FROM fdx_evidence WHERE order_id = :id")->execute([':id' => $orderId]);
+
+        // 2) 审计留痕（必须在本事务内，且早于工单删除）
+        fdx_record_order_deletion($pdo, $order, 'purge', (string) ($order['delete_reason'] ?? ''), fdx_staff_actor_id($staff), (string) ($staff['display_name'] ?? $staff['username'] ?? ''), count($evidenceRows));
+
+        // 3) 删除工单（明细表靠 ON DELETE CASCADE 清理）
+        $pdo->prepare("DELETE FROM fdx_orders WHERE id = :id")->execute([':id' => $orderId]);
+        $pdo->commit();
+
+        // 4) 事务提交后再删物理文件，避免回滚后文件已丢失
+        $removed = 0;
+        foreach ($evidenceRows as $row) {
+            if (fdx_evidence_delete_stored_file((string) $row['storage_uri'])) {
+                $removed++;
+            }
+        }
+
+        fdx_json(true, ['id' => $orderId, 'evidence_deleted' => $removed, 'evidence_total' => count($evidenceRows)], '工单已彻底删除');
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
+ * 删除记录查询（管理员）
+ */
+function fdx_route_orders_deletions(): never
+{
+    fdx_require_method('GET');
+    fdx_require_staff(['admin']);
+    $limit = min(200, max(1, (int) ($_GET['limit'] ?? 100)));
+    $stmt = fdx_db()->prepare("
+        SELECT *
+        FROM fdx_order_deletions
+        ORDER BY id DESC
+        LIMIT " . $limit
+    );
+    $stmt->execute();
+    fdx_json(true, ['records' => $stmt->fetchAll()]);
 }
 
 function fdx_route_orders_assign(): never
@@ -2389,7 +3229,20 @@ function fdx_route_orders_pickup(): never
             SET status = 'closed', released_at = NOW()
             WHERE order_id = :order_id AND status = 'active'
         ")->execute([':order_id' => $orderId]);
-        fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_picked_up', $order['status'], 'completed');
+
+        // 取机时记录通知状态：未发过通知的取机会在事件里留痕，便于事后追溯
+        $smsStmt = $pdo->prepare("
+            SELECT COUNT(*) FROM fdx_sms_logs
+            WHERE order_id = :order_id AND status IN ('manual_sent', 'provider_sent')
+        ");
+        $smsStmt->execute([':order_id' => $orderId]);
+        $smsSentCount = (int) $smsStmt->fetchColumn();
+
+        fdx_event($orderId, 'staff', fdx_staff_actor_id($staff), 'order_picked_up', $order['status'], 'completed', [
+            'sms_sent' => $smsSentCount > 0,
+            'sms_sent_count' => $smsSentCount,
+            'notice_bypassed' => $smsSentCount === 0 && $order['status'] === 'ready_for_pickup',
+        ]);
         $pdo->commit();
         fdx_json(true, null, '取机完成');
     } catch (Throwable $e) {
@@ -2415,6 +3268,7 @@ function fdx_route_dashboard_stats(): never
         FROM fdx_orders o
         INNER JOIN fdx_activities a ON a.id = o.activity_id
         WHERE a.is_current = 1
+          AND o.deleted_at IS NULL
         GROUP BY o.status
     ");
     $stats = [
@@ -2434,4 +3288,488 @@ function fdx_route_dashboard_stats(): never
         'stats' => $stats,
         'active_total' => $stats['waiting_assignment'] + $stats['assigned'] + $stats['repairing'] + $stats['ready_for_pickup'] + $stats['notified'],
     ]);
+}
+// ===== 拍照留证链（2026-11-16）=====
+// 只追加不删除：补拍生成新纪录；存储优先飞扬云盘 WebDAV（config evidence 键），未配置时落本地私有目录。
+
+// 留证节点常量已移至文件头部（const 为运行时语句，必须在路由分发前定义）。
+
+function fdx_evidence_local_dir(): string
+{
+    $configured = trim((string) fdx_config('evidence.local_dir', ''));
+    if ($configured !== '') {
+        return rtrim($configured, '/');
+    }
+    return '/www/private/newrepair-evidence';
+}
+
+function fdx_evidence_webdav_base(): string
+{
+    return rtrim(trim((string) fdx_config('evidence.webdav_base', '')), '/');
+}
+
+function fdx_evidence_webdav_auth(): string
+{
+    return (string) fdx_config('evidence.webdav_user', '') . ':' . (string) fdx_config('evidence.webdav_pass', '');
+}
+
+function fdx_evidence_webdav_request(string $url, array $options, ?string $bodyPath = null): array
+{
+    $fp = null;
+    $ch = curl_init($url);
+    if ($bodyPath !== null) {
+        $fp = fopen($bodyPath, 'rb');
+        curl_setopt($ch, CURLOPT_INFILE, $fp);
+        curl_setopt($ch, CURLOPT_INFILESIZE, filesize($bodyPath));
+    }
+    $returnBody = !empty($options[CURLOPT_RETURNTRANSFER]);
+    curl_setopt_array($ch, $options);
+    $body = $returnBody ? curl_exec($ch) : null;
+    if (!$returnBody) {
+        curl_exec($ch);
+    }
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $error = curl_error($ch);
+    curl_close($ch);
+    if (is_resource($fp)) {
+        fclose($fp);
+    }
+    return [$status, $error, $body];
+}
+
+function fdx_evidence_webdav_mkparents(string $relativePath): void
+{
+    $base = fdx_evidence_webdav_base();
+    if ($base === '') {
+        return;
+    }
+    $parts = explode('/', $relativePath);
+    array_pop($parts);
+    $accum = '';
+    foreach ($parts as $part) {
+        $accum .= '/' . $part;
+        fdx_evidence_webdav_request($base . $accum, [
+            CURLOPT_CUSTOMREQUEST => 'MKCOL',
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => fdx_evidence_webdav_auth(),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 30,
+        ]);
+    }
+}
+
+function fdx_evidence_store_file(string $relativePath, string $sourcePath): string
+{
+    $base = fdx_evidence_webdav_base();
+    if ($base !== '') {
+        fdx_evidence_webdav_mkparents($relativePath);
+        [$status, $error] = fdx_evidence_webdav_request($base . '/' . $relativePath, [
+            CURLOPT_PUT => true,
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => fdx_evidence_webdav_auth(),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 300,
+            CURLOPT_HTTPHEADER => ['Expect:'],
+        ], $sourcePath);
+        if ($status >= 200 && $status < 300) {
+            return 'dav://' . $relativePath;
+        }
+        throw new RuntimeException('云盘存储失败（HTTP ' . $status . ($error !== '' ? '：' . $error : '') . '），请重试或联系管理员');
+    }
+
+    $root = fdx_evidence_local_dir();
+    $dir = $root . '/' . dirname($relativePath);
+    if (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir)) {
+        throw new RuntimeException('留证存储目录创建失败');
+    }
+    $abs = $root . '/' . $relativePath;
+    $moved = @move_uploaded_file($sourcePath, $abs) || @rename($sourcePath, $abs);
+    if (!$moved && !@copy($sourcePath, $abs)) {
+        throw new RuntimeException('留证文件保存失败');
+    }
+    @chmod($abs, 0640);
+    return 'local://' . $abs;
+}
+
+/**
+ * 彻底删除工单时清理留证文件。云盘或本地文件缺失都不算失败（记录已删）。
+ */
+function fdx_evidence_delete_stored_file(string $uri): bool
+{
+    $uri = trim($uri);
+    if ($uri === '') {
+        return false;
+    }
+    if (str_starts_with($uri, 'dav://')) {
+        $base = fdx_evidence_webdav_base();
+        if ($base === '') {
+            return false;
+        }
+        [$status] = fdx_evidence_webdav_request($base . '/' . substr($uri, 6), [
+            CURLOPT_CUSTOMREQUEST => 'DELETE',
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => fdx_evidence_webdav_auth(),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 60,
+        ]);
+        return $status >= 200 && $status < 300;
+    }
+    if (str_starts_with($uri, 'local://')) {
+        $root = realpath(fdx_evidence_local_dir());
+        $abs = substr($uri, 8);
+        $real = realpath($abs);
+        if ($root === false || $real === false) {
+            return false;
+        }
+        if (!str_starts_with($real, rtrim($root, '/') . '/')) {
+            error_log('[feidaxiu] 拒绝删除留证目录外文件：' . $real);
+            return false;
+        }
+        return @unlink($real);
+    }
+    return false;
+}
+
+function fdx_attach_evidence_counts(array &$orders): void
+{
+    if (!$orders) {
+        return;
+    }
+    $ids = [];
+    foreach ($orders as $order) {
+        $id = (int) ($order['id'] ?? 0);
+        if ($id > 0) {
+            $ids[$id] = true;
+        }
+    }
+    if (!$ids) {
+        return;
+    }
+    $ids = array_keys($ids);
+    $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+    $stmt = fdx_db()->prepare("
+        SELECT order_id, node, media_type, COUNT(*) AS total
+        FROM fdx_evidence
+        WHERE order_id IN ({$placeholders}) AND is_deleted = 0
+        GROUP BY order_id, node, media_type
+    ");
+    $stmt->execute($ids);
+    $map = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $orderId = (int) $row['order_id'];
+        $node = (string) $row['node'];
+        $map[$orderId][$node] ??= ['image' => 0, 'video' => 0, 'total' => 0];
+        $map[$orderId][$node][$row['media_type']] = (int) $row['total'];
+        $map[$orderId][$node]['total'] += (int) $row['total'];
+    }
+    foreach ($orders as &$order) {
+        $id = (int) ($order['id'] ?? 0);
+        $order['evidence_counts'] = $map[$id] ?? new stdClass();
+    }
+    unset($order);
+}
+
+/**
+ * 批量补"是否已发过取机通知"（2026-11-17）
+ * 只认 manual_sent / provider_sent：draft 与 failed 不算通知成功。
+ * 用于 5 号位取机前的"未发通知"提醒，不做强制拦截。
+ */
+function fdx_attach_sms_state(array &$orders): void
+{
+    if (!$orders) {
+        return;
+    }
+    $ids = [];
+    foreach ($orders as $order) {
+        $id = (int) ($order['id'] ?? 0);
+        if ($id > 0) {
+            $ids[$id] = true;
+        }
+    }
+    if (!$ids) {
+        return;
+    }
+    $ids = array_keys($ids);
+    $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+    $stmt = fdx_db()->prepare("
+        SELECT order_id, COUNT(*) AS sent_count, MAX(sent_at) AS last_sent_at
+        FROM fdx_sms_logs
+        WHERE order_id IN ({$placeholders}) AND status IN ('manual_sent', 'provider_sent')
+        GROUP BY order_id
+    ");
+    $stmt->execute($ids);
+    $map = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $map[(int) $row['order_id']] = [
+            'count' => (int) $row['sent_count'],
+            'last_sent_at' => $row['last_sent_at'],
+        ];
+    }
+    foreach ($orders as &$order) {
+        $id = (int) ($order['id'] ?? 0);
+        $hit = $map[$id] ?? null;
+        $order['sms_sent'] = $hit !== null;
+        $order['sms_sent_count'] = $hit['count'] ?? 0;
+        $order['sms_last_sent_at'] = $hit['last_sent_at'] ?? null;
+    }
+    unset($order);
+}
+
+function fdx_route_orders_upload_evidence(): never
+{
+    fdx_require_method('POST');
+    $node = trim((string) ($_POST['node'] ?? ''));
+    $orderId = (int) ($_POST['order_id'] ?? 0);
+    $mediaType = trim((string) ($_POST['media_type'] ?? 'image'));
+    $note = trim((string) ($_POST['note'] ?? ''));
+    if ($orderId <= 0) {
+        fdx_json(false, null, '订单 ID 不正确', 422);
+    }
+    // 先鉴权再校验节点参数：未登录一律 401，不泄露节点细节
+    $staffMaybe = fdx_current_staff();
+    $techMaybe = fdx_current_technician();
+    if (!$staffMaybe && !$techMaybe) {
+        fdx_json(false, null, '请先登录', 401);
+    }
+    $nodeConfig = FDX_EVIDENCE_NODES[$node] ?? null;
+    if ($nodeConfig === null) {
+        fdx_json(false, null, '留证节点不正确', 422);
+    }
+    if (!in_array($mediaType, ['image', 'video'], true)) {
+        fdx_json(false, null, '媒体类型不正确', 422);
+    }
+    if ($mediaType === 'video' && $node !== 'post_repair') {
+        fdx_json(false, null, '只有维修完成节点允许上传视频', 422);
+    }
+
+    if ($nodeConfig['technician']) {
+        $technician = fdx_require_technician();
+        $actorType = 'technician';
+        $actorId = (int) $technician['id'];
+    } else {
+        $staff = fdx_require_staff($nodeConfig['roles']);
+        $technician = null;
+        $actorType = 'staff';
+        $actorId = fdx_staff_actor_id($staff) ?? 0;
+    }
+
+    $pdo = fdx_db();
+    $stmt = $pdo->prepare('SELECT * FROM fdx_orders WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $orderId]);
+    $order = $stmt->fetch();
+    if (!$order) {
+        throw new RuntimeException('订单不存在');
+    }
+    if ($technician !== null && !fdx_technician_owns_order($pdo, (int) $technician['id'], $orderId)) {
+        throw new RuntimeException('这不是分配给你的订单');
+    }
+    $allowedStatuses = $nodeConfig['statuses'];
+    if ($allowedStatuses !== null && !in_array($order['status'], $allowedStatuses, true)) {
+        throw new RuntimeException('当前订单状态（' . fdx_status_label((string) $order['status']) . '）不能上传该节点留证');
+    }
+
+    if (!isset($_FILES['file']) || !is_array($_FILES['file'])) {
+        fdx_json(false, null, '缺少上传文件', 422);
+    }
+    $file = $_FILES['file'];
+    $errorCode = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($errorCode !== UPLOAD_ERR_OK) {
+        $message = ($errorCode === UPLOAD_ERR_INI_SIZE || $errorCode === UPLOAD_ERR_FORM_SIZE)
+            ? '文件超过服务器上传上限，请压缩后重试'
+            : '文件上传失败（错误码 ' . $errorCode . '）';
+        fdx_json(false, null, $message, 422);
+    }
+    $size = (int) ($file['size'] ?? 0);
+    if ($size <= 0) {
+        fdx_json(false, null, '文件内容为空', 422);
+    }
+    if ($mediaType === 'image' && $size > FDX_EVIDENCE_MAX_IMAGE_BYTES) {
+        fdx_json(false, null, '图片不能超过 10MB', 422);
+    }
+    if ($mediaType === 'video' && $size > FDX_EVIDENCE_MAX_VIDEO_BYTES) {
+        fdx_json(false, null, '视频不能超过 320MB', 422);
+    }
+
+    if (!class_exists('finfo')) {
+        throw new RuntimeException('服务器缺少 fileinfo 扩展，无法校验文件类型');
+    }
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = (string) $finfo->file($file['tmp_name']);
+    $imageMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    $videoMimes = ['video/mp4' => 'mp4', 'video/webm' => 'webm', 'video/quicktime' => 'mov', 'video/3gpp' => '3gp'];
+    if ($mediaType === 'image') {
+        if (!isset($imageMimes[$mime])) {
+            fdx_json(false, null, '仅支持 JPG/PNG/WebP 图片', 422);
+        }
+        $extension = $imageMimes[$mime];
+    } else {
+        if (!isset($videoMimes[$mime])) {
+            fdx_json(false, null, '仅支持 MP4/WebM/MOV 视频', 422);
+        }
+        $extension = $videoMimes[$mime];
+    }
+
+    $relativePath = sprintf(
+        '%s/%s/%s/%s_%04x.%s',
+        date('Ymd'),
+        fdx_filename_part($order['order_no']),
+        $node,
+        date('His'),
+        random_int(0, 0xFFFF),
+        $extension
+    );
+    $sha256 = hash_file('sha256', $file['tmp_name']);
+    $storageUri = fdx_evidence_store_file($relativePath, $file['tmp_name']);
+
+    $stmt = $pdo->prepare("
+        INSERT INTO fdx_evidence (
+            order_id, node, media_type, storage_uri, file_name, mime_type, file_size, sha256,
+            uploaded_by_type, uploaded_by_id, note
+        ) VALUES (
+            :order_id, :node, :media_type, :storage_uri, :file_name, :mime_type, :file_size, :sha256,
+            :uploaded_by_type, :uploaded_by_id, :note
+        )
+    ");
+    $stmt->execute([
+        ':order_id' => $orderId,
+        ':node' => $node,
+        ':media_type' => $mediaType,
+        ':storage_uri' => $storageUri,
+        ':file_name' => (string) ($file['name'] ?? ''),
+        ':mime_type' => $mime,
+        ':file_size' => $size,
+        ':sha256' => $sha256,
+        ':uploaded_by_type' => $actorType,
+        ':uploaded_by_id' => $actorId,
+        ':note' => $note !== '' ? $note : null,
+    ]);
+    $evidenceId = (int) $pdo->lastInsertId();
+    fdx_event($orderId, $actorType, $actorId > 0 ? $actorId : null, 'evidence_uploaded', null, null, [
+        'evidence_id' => $evidenceId,
+        'node' => $node,
+        'media_type' => $mediaType,
+        'size' => $size,
+        'storage' => str_starts_with($storageUri, 'dav://') ? 'cloudreve' : 'local',
+    ]);
+    fdx_json(true, [
+        'id' => $evidenceId,
+        'node' => $node,
+        'media_type' => $mediaType,
+        'order_no' => $order['order_no'],
+        'url' => 'api/index.php?route=evidence.view&id=' . $evidenceId,
+    ], '留证已上传');
+}
+
+function fdx_route_evidence_view(): never
+{
+    fdx_require_method('GET');
+    $id = (int) ($_GET['id'] ?? 0);
+    if ($id <= 0) {
+        fdx_json(false, null, '参数不正确', 422);
+    }
+    $staff = fdx_current_staff();
+    $technician = fdx_current_technician();
+    if (!$staff && !$technician) {
+        fdx_json(false, null, '请先登录', 401);
+    }
+
+    $stmt = fdx_db()->prepare('
+        SELECT e.*, o.id AS order_id
+        FROM fdx_evidence e
+        INNER JOIN fdx_orders o ON o.id = e.order_id
+        WHERE e.id = :id AND e.is_deleted = 0
+        LIMIT 1
+    ');
+    $stmt->execute([':id' => $id]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        fdx_json(false, null, '留证不存在', 404);
+    }
+    if ($technician && !$staff) {
+        if (!fdx_technician_owns_order(fdx_db(), (int) $technician['id'], (int) $row['order_id'])) {
+            fdx_json(false, null, '没有权限查看该留证', 403);
+        }
+    }
+
+    $uri = (string) $row['storage_uri'];
+    $range = trim((string) ($_SERVER['HTTP_RANGE'] ?? ''));
+    header('Content-Type: ' . ((string) $row['mime_type'] ?: 'application/octet-stream'));
+    header("Content-Disposition: inline; filename*=UTF-8''" . rawurlencode((string) $row['file_name']));
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, max-age=600');
+
+    $base = fdx_evidence_webdav_base();
+    if (str_starts_with($uri, 'dav://') && $base !== '') {
+        $headers = [];
+        if ($range !== '') {
+            $headers[] = 'Range: ' . $range;
+        }
+        [$status] = fdx_evidence_webdav_request($base . '/' . substr($uri, 6), [
+            CURLOPT_HTTPGET => true,
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => fdx_evidence_webdav_auth(),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 300,
+            CURLOPT_HEADERFUNCTION => function ($ch, $line) {
+                $trim = trim($line);
+                if ($trim !== '' && preg_match('/^(content-(range|length)|accept-ranges):/i', $trim)) {
+                    header($trim);
+                }
+                return strlen($line);
+            },
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        if ($status >= 200 && $status < 300) {
+            exit;
+        }
+        http_response_code($status > 0 ? $status : 502);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['success' => false, 'data' => null, 'message' => '留证读取失败（云盘 HTTP ' . $status . '）'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if (str_starts_with($uri, 'local://')) {
+        $root = fdx_evidence_local_dir();
+        $real = realpath(substr($uri, 8));
+        $rootReal = realpath($root);
+        if ($real === false || $rootReal === false || !str_starts_with($real, rtrim($rootReal, '/') . '/')) {
+            fdx_json(false, null, '留证文件缺失', 404);
+        }
+        if (!is_file($real)) {
+            fdx_json(false, null, '留证文件缺失', 404);
+        }
+        $size = filesize($real);
+        $start = 0;
+        $length = $size;
+        if ($range !== '' && preg_match('/bytes=(\d*)-(\d*)/i', $range, $m)) {
+            if ($m[1] === '' && $m[2] !== '') {
+                $length = min((int) $m[2], $size);
+                $start = $size - $length;
+            } elseif ($m[1] !== '') {
+                $start = min((int) $m[1], max(0, $size - 1));
+                $end = $m[2] === '' ? $size - 1 : min((int) $m[2], $size - 1);
+                $length = $end - $start + 1;
+            }
+            http_response_code(206);
+            header('Content-Range: bytes ' . $start . '-' . ($start + $length - 1) . '/' . $size);
+        }
+        header('Accept-Ranges: bytes');
+        header('Content-Length: ' . $length);
+        $fp = fopen($real, 'rb');
+        fseek($fp, $start);
+        $sent = 0;
+        while ($sent < $length && !feof($fp)) {
+            $chunk = fread($fp, (int) min(65536, $length - $sent));
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            echo $chunk;
+            $sent += strlen($chunk);
+            flush();
+        }
+        fclose($fp);
+        exit;
+    }
+
+    fdx_json(false, null, '留证存储方式不支持', 422);
 }

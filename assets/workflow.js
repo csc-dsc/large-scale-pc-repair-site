@@ -356,7 +356,7 @@ function orderSummary(order) {
     <p>${escapeHtml(order.device_type || '')} ${escapeHtml(order.device_model || '')}</p>
     <p>${escapeHtml(order.problem_description || '')}</p>
     <p>服务：${escapeHtml(serviceTypes)}</p>
-    <p>确认过保：${Number(order.confirmed_out_of_warranty) === 1 ? '已确认' : '未确认'}</p>
+    <p>保修状态：${Number(order.confirmed_out_of_warranty) === 1 ? '已过保' : '保修期内'}</p>
   `;
 }
 
