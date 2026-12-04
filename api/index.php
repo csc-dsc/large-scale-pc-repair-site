@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/bootstrap.php';
 require_once __DIR__ . '/../app/wechat.php';
+require_once __DIR__ . '/../app/fy_passkeys.php';
 require_once __DIR__ . '/../app/domain.php';
 
 fdx_start_session();
@@ -34,6 +35,10 @@ try {
         'wechat.callback' => fdx_route_wechat_callback(),
         'technician.login' => fdx_route_technician_login(),
         'technician.auto_login' => fdx_route_technician_auto_login(),
+        'passkey.register_options' => fdx_route_passkey_register_options(),
+        'passkey.register_verify' => fdx_route_passkey_register_verify(),
+        'passkey.login_options' => fdx_route_passkey_login_options(),
+        'passkey.login_verify' => fdx_route_passkey_login_verify(),
         'technician.bind' => fdx_route_technician_bind(),
         'technician.bind_phone' => fdx_route_technician_bind_phone(),
         'technician.orders' => fdx_route_technician_orders(),
@@ -76,7 +81,7 @@ try {
         'orders.upload_evidence' => fdx_route_orders_upload_evidence(),
         'evidence.view' => fdx_route_evidence_view(),
         'dashboard.stats' => fdx_route_dashboard_stats(),
-        'health' => fdx_json(true, ['version' => FDX_VERSION], '飞大修 API 正常'),
+        'health' => fdx_json(true, ['version' => FDX_VERSION], '飞扬大修 API 正常'),
         default => fdx_json(false, null, '未知接口', 404),
     };
 } catch (Throwable $e) {
@@ -123,7 +128,7 @@ function fdx_route_technician_login(): never
     $digits = preg_replace('/\D+/', '', $account);
     $isPhone = (bool) preg_match('/^1[3-9]\d{9}$/', $digits);
 
-    // 只读主站 fy_users：手机号/邮箱 -> uid，再对齐飞大修名册
+    // 只读主站 fy_users：手机号/邮箱 -> uid，再对齐飞扬大修名册
     $tech = null;
     $fyUserId = null;
     if ($isPhone) {
@@ -558,7 +563,7 @@ function fdx_route_technician_bind(): never
 
     $wechat = $_SESSION['wechat'] ?? null;
     if (!$wechat || empty($wechat['openid'])) {
-        fdx_json(false, null, '请先从微信服务号进入飞大修', 401);
+        fdx_json(false, null, '请先从微信服务号进入飞扬大修', 401);
     }
 
     $input = fdx_input();
@@ -646,7 +651,7 @@ function fdx_route_technician_bind_phone(): never
 
     $wechat = $_SESSION['wechat'] ?? null;
     if (!$wechat || empty($wechat['openid'])) {
-        fdx_json(false, null, '请先从微信服务号进入飞大修', 401);
+        fdx_json(false, null, '请先从微信服务号进入飞扬大修', 401);
     }
 
     $input = fdx_input();
@@ -1524,14 +1529,14 @@ function fdx_route_orders_export(): never
         fdx_send_html_download($filename, fdx_render_orders_export([$payloads[0]]));
     }
 
-    fdx_send_zip_download('飞大修工单批量导出-' . date('Ymd-His') . '.zip', fdx_export_zip_entries($payloads));
+    fdx_send_zip_download('飞扬大修工单批量导出-' . date('Ymd-His') . '.zip', fdx_export_zip_entries($payloads));
 }
 
 /**
  * 技术员接单统计（2026-11-17）
  *
  * 与 /public/admin/#/stats 的"接单统计"同格式：排名 / ID / 技术员 / 校区 / 手机号 / 接单量 / 志愿时长。
- * 但数据源是飞大修的 fdx_orders（老页面读的是 fy_workorders，两套系统不通用）。
+ * 但数据源是飞扬大修的 fdx_orders（老页面读的是 fy_workorders，两套系统不通用）。
  *
  * 归属口径复用 fdx_order_owner_join_sql()：转单后归最后一次接手人，
  * 与后台列表、CSV 明细完全一致。0041 归李靖僖，不计入陈书成。
@@ -1716,7 +1721,7 @@ function fdx_route_orders_export_csv(): never
         '完成时间' => static fn (array $o): string => (string) ($o['completed_at'] ?? ''),
     ];
 
-    $filename = '飞大修工单-' . date('Ymd-His') . '.csv';
+    $filename = '飞扬大修工单-' . date('Ymd-His') . '.csv';
 
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="feidaxiu-orders.csv"; filename*=UTF-8\'\'' . rawurlencode($filename));
@@ -1977,8 +1982,8 @@ function fdx_first_signed_record(array $records, string $field): ?array
 function fdx_render_orders_export(array $payloads): string
 {
     $title = count($payloads) === 1
-        ? '飞大修工单'
-        : '飞大修工单批量导出';
+        ? '飞扬大修工单'
+        : '飞扬大修工单批量导出';
     $html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>' . fdx_h($title) . '</title>';
     $html .= '<style>
       *{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#172033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}.export-shell{padding:24px}.work-order{width:min(980px,100%);margin:0 auto 24px;padding:28px;border:1px solid #d9e0ea;border-radius:10px;background:#fff;box-shadow:0 14px 36px rgba(23,32,51,.08)}.order-head{display:flex;justify-content:space-between;gap:18px;border-bottom:2px solid #172033;padding-bottom:16px;margin-bottom:18px}.order-head h1{margin:0;font-size:28px}.order-head p{margin:6px 0 0;color:#5d6a7e;font-weight:700}.status{display:inline-flex;align-items:center;height:32px;border-radius:999px;padding:0 12px;background:#edf7fb;color:#176b87;font-weight:800}.section{margin-top:18px}.section h2{margin:0 0 10px;font-size:18px}.info-table,.record-table{width:100%;border-collapse:collapse}.info-table th,.info-table td,.record-table th,.record-table td{border:1px solid #d9e0ea;padding:9px 10px;vertical-align:top;text-align:left;line-height:1.55}.info-table th{width:150px;background:#f6f8fb;color:#5d6a7e}.record-table th{background:#f6f8fb;color:#5d6a7e}.signature-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.signature-box{min-height:150px;border:1px solid #d9e0ea;border-radius:8px;padding:12px;background:#fbfcfe}.signature-box strong{display:block;margin-bottom:8px}.signature-img{display:block;max-width:100%;max-height:180px;object-fit:contain;background:#fff}.empty-signature{display:grid;min-height:112px;place-items:center;color:#5d6a7e;border:1px dashed #cbd5e1;border-radius:8px;background:#fff}.muted{color:#5d6a7e}.page-break{page-break-after:always}@media print{body{background:#fff}.export-shell{padding:0}.work-order{width:100%;margin:0;padding:18mm;border:0;border-radius:0;box-shadow:none;page-break-after:always}.work-order:last-child{page-break-after:auto}.signature-grid{grid-template-columns:1fr 1fr}}@media(max-width:720px){.export-shell{padding:12px}.work-order{padding:16px}.order-head,.signature-grid{display:grid;grid-template-columns:1fr}.info-table th{width:110px}}
@@ -2034,7 +2039,7 @@ function fdx_render_export_order(array $payload): string
         '更新时间' => $order['updated_at'] ?? '',
     ];
 
-    $html = '<section class="work-order"><div class="order-head"><div><h1>飞大修工单 ' . fdx_h($order['order_no'] ?? '') . '</h1><p>' . fdx_h($activity) . '</p></div><span class="status">' . fdx_h(fdx_status_label((string) ($order['status'] ?? ''))) . '</span></div>';
+    $html = '<section class="work-order"><div class="order-head"><div><h1>飞扬大修工单 ' . fdx_h($order['order_no'] ?? '') . '</h1><p>' . fdx_h($activity) . '</p></div><span class="status">' . fdx_h(fdx_status_label((string) ($order['status'] ?? ''))) . '</span></div>';
     $html .= '<section class="section"><h2>订单信息</h2><table class="info-table"><tbody>';
     foreach ($fields as $label => $value) {
         $html .= '<tr><th>' . fdx_h($label) . '</th><td>' . fdx_export_multiline($value) . '</td></tr>';
