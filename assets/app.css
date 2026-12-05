@@ -2221,3 +2221,86 @@ button.admin-row-main.is-pressing {
     font-size: 19px;
   }
 }
+
+/* 接机草稿悬浮按钮（2026-12-05） */
+.draft-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.draft-fab-main {
+  position: relative;
+  border: 0;
+  border-radius: 999px;
+  padding: 11px 18px;
+  background: var(--brand, #176b87);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, .24);
+  cursor: pointer;
+  -webkit-tap-highlight-color: rgba(23, 107, 135, .2);
+}
+.draft-fab-main:disabled,
+.draft-fab-mini:disabled { opacity: .6; cursor: default; }
+.draft-fab.has-draft .draft-fab-main::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e3342f;
+  box-shadow: 0 0 0 2px #fff;
+}
+.draft-fab-mini {
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: rgba(23, 107, 135, .94);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .18);
+}
+@media (max-width: 680px) {
+  .draft-fab { right: 12px; bottom: 12px; }
+  .draft-fab-main { padding: 10px 15px; font-size: 13px; }
+  .draft-fab-mini { padding: 5px 10px; font-size: 12px; }
+}
+
+/* 接机拍照兜底：相册选择 + 环境标识（2026-12-05） */
+.intake-shot .shot-album-btn {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--brand, #176b87);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--brand, #176b87);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: rgba(23, 107, 135, .15);
+}
+.shot-album-input { display: none; }
+.draft-fab-env {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .9);
+  color: #176b87;
+  font-size: 11px;
+  line-height: 1.2;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

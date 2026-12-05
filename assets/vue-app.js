@@ -137,6 +137,105 @@ function summarizeUploadResults(results, successLabel) {
   return `已上传 ${results.length} 个${successLabel}`;
 }
 
+// ===== 接机草稿（2026-12-05）：IndexedDB 存文本 + 5 张留证 Blob =====
+const INTAKE_DRAFT_DB = 'fdx-intake-draft';
+const INTAKE_DRAFT_STORE = 'drafts';
+const INTAKE_ENV_KEY = 'fdx_intake_env_id';
+
+function intakeEnvId() {
+  let id = '';
+  try { id = localStorage.getItem(INTAKE_ENV_KEY) || ''; } catch (err) { id = ''; }
+  if (!id) {
+    id = 'env-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    try { localStorage.setItem(INTAKE_ENV_KEY, id); } catch (err) { /* 隐私模式降级为会话内内存 id */ }
+  }
+  return id;
+}
+
+function intakeDraftKey() {
+  return 'intake:' + intakeEnvId();
+}
+
+function openIntakeDraftDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+      reject(new Error('当前浏览器不支持草稿存储'));
+      return;
+    }
+    const req = indexedDB.open(INTAKE_DRAFT_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(INTAKE_DRAFT_STORE)) {
+        db.createObjectStore(INTAKE_DRAFT_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('打开草稿存储失败'));
+  });
+}
+
+async function writeIntakeDraft(draft) {
+  const db = await openIntakeDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(INTAKE_DRAFT_STORE, 'readwrite');
+    tx.objectStore(INTAKE_DRAFT_STORE).put(draft, intakeDraftKey());
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error('写入草稿失败')); };
+    tx.onabort = () => { db.close(); reject(tx.error || new Error('写入草稿被中断')); };
+  });
+}
+
+async function readIntakeDraft() {
+  const db = await openIntakeDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(INTAKE_DRAFT_STORE, 'readonly');
+    const req = tx.objectStore(INTAKE_DRAFT_STORE).get(intakeDraftKey());
+    req.onsuccess = () => { db.close(); resolve(req.result || null); };
+    req.onerror = () => { db.close(); reject(req.error || new Error('读取草稿失败')); };
+  });
+}
+
+async function removeIntakeDraft() {
+  const db = await openIntakeDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(INTAKE_DRAFT_STORE, 'readwrite');
+    tx.objectStore(INTAKE_DRAFT_STORE).delete(intakeDraftKey());
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error('删除草稿失败')); };
+  });
+}
+
+function collectIntakeForm(form) {
+  const out = {};
+  if (!form) return out;
+  form.querySelectorAll('input,select,textarea').forEach((el) => {
+    const name = el.getAttribute('name');
+    if (!name || el.disabled || el.readOnly) return;
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      if (!el.checked) return;
+      if (!Object.prototype.hasOwnProperty.call(out, name)) out[name] = [];
+      out[name].push(el.value);
+    } else {
+      out[name] = el.value;
+    }
+  });
+  return out;
+}
+
+function applyIntakeForm(form, values) {
+  if (!form || !values) return;
+  form.querySelectorAll('input,select,textarea').forEach((el) => {
+    const name = el.getAttribute('name');
+    if (!name || !Object.prototype.hasOwnProperty.call(values, name)) return;
+    const value = values[name];
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      el.checked = Array.isArray(value) ? value.indexOf(el.value) !== -1 : value === el.value;
+    } else if (!el.readOnly) {
+      el.value = value == null ? '' : String(value);
+    }
+  });
+}
+
 // 新工单提醒：对比上次 id 集合，出现新 id 时把 flag 置真 duration 毫秒
 function flashOnNew(vm, ids, flagName, duration) {
   const seenKey = '__seen_' + flagName;
@@ -661,7 +760,15 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       return { odd: '----', even: '----', position: '', isSubmitting: false, formVersion: 0, submissionToken: makeSubmissionToken('intake'), intakeClosed: null, evidenceOrder: null, evidenceFiles: null, evidenceBusy: false, evidenceResult: '',
         intakeShots: { A: null, B: null, C: null, D: null, POWER: null },
         intakeShotLabels: ['A面', 'B面', 'C面', 'D面', '开机正常画面'],
-        intakeShotKeys: ['A', 'B', 'C', 'D', 'POWER'] };
+        intakeShotKeys: ['A', 'B', 'C', 'D', 'POWER'],
+        draftAvailable: false, draftSavedAt: 0, draftSaving: false, draftRestoredKeys: [], draftTouched: false, envLabel: '', albumKey: '' };
+    },
+    computed: {
+      draftSavedText() {
+        if (!this.draftSavedAt) return '点击保存当前填写内容为草稿';
+        const d = new Date(this.draftSavedAt);
+        return '上次草稿：' + d.toLocaleString('zh-CN');
+      }
     },
     methods: {
       async refreshNumbers() {
@@ -715,6 +822,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             if (this.$refs.evidenceInput) this.$refs.evidenceInput.value = '';
             await this.uploadIntakeShots();
             this.clearIntakeShots();
+            await this.clearDraft(false);
           }
           const keep = payload.position || '';
           this.position = addNext ? keep : '';
@@ -736,8 +844,28 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
       },
       onIntakeShot(key, event) {
-        const f = event && event.target && event.target.files && event.target.files[0];
-        this.intakeShots[key] = f || null;
+        const input = event && event.target;
+        const f = input && input.files && input.files[0];
+        if (!f) {
+          if (input && input.hasAttribute && input.hasAttribute('capture')) {
+            showGlobalMessage({ success: false, message: '拍摄后文件未自动填入，请点该格“相册选”选择刚拍的照片；已填内容仍保留在草稿里' });
+          }
+          return;
+        }
+        this.intakeShots[key] = f;
+        this.draftRestoredKeys = this.draftRestoredKeys.filter((k) => k !== key);
+        // 拍到文件立即进缓存，再回填表单状态；退出也不丢
+        this.scheduleDraftSave();
+      },
+      pickFromAlbum(key) {
+        this.albumKey = key;
+        const el = this.$refs.albumFallbackInput;
+        if (el) { el.value = ''; el.click(); }
+      },
+      onAlbumFallback(event) {
+        const key = this.albumKey;
+        this.albumKey = '';
+        if (key) this.onIntakeShot(key, event);
       },
       intakeShotsReady() {
         return this.intakeShotKeys.every((k) => !!this.intakeShots[k]);
@@ -782,7 +910,76 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           this.evidenceBusy = false;
         }
       },
+      scheduleDraftSave() {
+        this.draftTouched = true;
+        clearTimeout(this._draftTimer);
+        this._draftTimer = setTimeout(() => { this.saveDraft(false); }, 400);
+      },
+      async saveDraft(showTip = true) {
+        if (this.draftSaving) return;
+        this.draftSaving = true;
+        try {
+          const shots = {};
+          this.intakeShotKeys.forEach((k) => {
+            const f = this.intakeShots[k];
+            shots[k] = f ? { blob: f, name: f.name || (k + '.jpg'), type: f.type || 'image/jpeg' } : null;
+          });
+          const savedAt = Date.now();
+          await writeIntakeDraft({
+            savedAt,
+            envId: intakeEnvId(),
+            envLabel: this.envLabel,
+            position: this.position || '',
+            form: collectIntakeForm(this.$refs.form),
+            shots
+          });
+          this.draftAvailable = true;
+          this.draftSavedAt = savedAt;
+          if (showTip) showGlobalMessage({ success: true, message: '草稿已保存到本机，下次进入可恢复' });
+        } catch (err) {
+          if (showTip) showGlobalMessage({ success: false, message: '草稿保存失败：' + ((err && err.message) || '未知错误') });
+        } finally {
+          this.draftSaving = false;
+        }
+      },
+      async restoreDraft(showTip = true) {
+        let draft = null;
+        try { draft = await readIntakeDraft(); } catch (err) { draft = null; }
+        if (!draft) {
+          if (showTip) showGlobalMessage({ success: false, message: '没有可恢复的草稿' });
+          return;
+        }
+        this.position = draft.position || '';
+        await nextTick();
+        applyIntakeForm(this.$refs.form, draft.form || {});
+        const shots = {};
+        const restored = [];
+        this.intakeShotKeys.forEach((k) => {
+          const item = draft.shots && draft.shots[k];
+          if (item && item.blob) {
+            shots[k] = new File([item.blob], item.name || (k + '.jpg'), { type: item.type || 'image/jpeg' });
+            restored.push(k);
+          } else {
+            shots[k] = null;
+          }
+        });
+        this.intakeShots = shots;
+        this.draftRestoredKeys = restored;
+        this.draftAvailable = true;
+        this.draftSavedAt = Number(draft.savedAt || 0);
+        if (showTip) showGlobalMessage({ success: true, message: '已恢复上次未提交的草稿' });
+      },
+      async clearDraft(showTip = true) {
+        clearTimeout(this._draftTimer);
+        this.draftTouched = false;
+        try { await removeIntakeDraft(); } catch (err) { /* 清不掉也不影响主流程 */ }
+        this.draftAvailable = false;
+        this.draftSavedAt = 0;
+        this.draftRestoredKeys = [];
+        if (showTip) showGlobalMessage({ success: true, message: '草稿已清除' });
+      },
       async resetForm() {
+        await this.clearDraft(false);
         this.position = '';
         this.submissionToken = makeSubmissionToken('intake');
         this.formVersion += 1;
@@ -792,7 +989,13 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       }
     },
     mounted() {
+      this.envLabel = intakeEnvId().replace('env-', '');
       this.refreshNumbers();
+      this.restoreDraft(false);
+    },
+    unmounted() {
+      // 卸载时不再写草稿：400ms 防抖已落盘，卸载期 $refs 可能失效反而覆盖成空表单。
+      clearTimeout(this._draftTimer);
     },
     template: `
       <main class="shell">
@@ -808,7 +1011,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <div class="number-panel number-panel-blue"><h2>1号位 (单号)</h2><p>负责录入：0001, 0003, 0005...</p><strong>{{ odd }}</strong></div>
             <div class="number-panel number-panel-green"><h2>4号位 (双号)</h2><p>负责录入：0002, 0004, 0006...</p><strong>{{ even }}</strong></div>
           </div>
-          <form :key="formVersion" ref="form" class="form intake-form" :class="{ 'intake-form-locked': !!intakeClosed }" @submit.prevent="submit($event, false)">
+          <form :key="formVersion" ref="form" class="form intake-form" :class="{ 'intake-form-locked': !!intakeClosed }" @input="scheduleDraftSave" @change="scheduleDraftSave" @submit.prevent="submit($event, false)">
             <div class="form-strip">
               <label>录入位置
                 <select name="position" v-model="position" @change="selectPosition" required>
@@ -870,10 +1073,12 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <div class="intake-shot-grid">
                 <label v-for="(label, idx) in intakeShotLabels" :key="label" class="intake-shot">
                   <span>{{ label }}</span>
-                  <input type="file" accept="image/*" :ref="'shot_' + intakeShotKeys[idx]" @change="onIntakeShot(intakeShotKeys[idx], $event)">
-                  <em :class="intakeShots[intakeShotKeys[idx]] ? 'shot-ok' : 'shot-missing'">{{ intakeShots[intakeShotKeys[idx]] ? '已上传' : '待上传' }}</em>
+                  <input type="file" accept="image/*" capture="environment" :ref="'shot_' + intakeShotKeys[idx]" @change="onIntakeShot(intakeShotKeys[idx], $event)">
+                  <button type="button" class="shot-album-btn" @click="pickFromAlbum(intakeShotKeys[idx])">相册选</button>
+                  <em :class="intakeShots[intakeShotKeys[idx]] ? 'shot-ok' : 'shot-missing'">{{ intakeShots[intakeShotKeys[idx]] ? (draftRestoredKeys.includes(intakeShotKeys[idx]) ? '已恢复' : '已上传') : '待上传' }}</em>
                 </label>
               </div>
+              <input type="file" accept="image/*" ref="albumFallbackInput" class="shot-album-input" @change="onAlbumFallback($event)">
             </section>
             <label>备注<textarea name="notes" rows="2" maxlength="200" placeholder="其他需要说明的情况..."></textarea></label>
             <p class="evidence-clause">维修流程提示：本机维修过程将拍照留存，取机时可向工作人员索取查看。</p>
@@ -890,6 +1095,14 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <p class="evidence-result">{{ evidenceResult }}</p>
         </section>
         <CurrentOrdersPanel ref="currentOrders"></CurrentOrdersPanel>
+        <div class="draft-fab" :class="{ 'has-draft': draftAvailable }">
+          <button v-if="draftAvailable" type="button" class="draft-fab-mini" :disabled="draftSaving" @click="restoreDraft(true)">恢复草稿</button>
+          <button v-if="draftAvailable" type="button" class="draft-fab-mini" :disabled="draftSaving" @click="clearDraft(true)">清空草稿</button>
+          <span class="draft-fab-env" :title="envLabel">环境 {{ envLabel }}</span>
+          <button type="button" class="draft-fab-main" :disabled="draftSaving" :title="draftSavedText" @click="saveDraft(true)">
+            <span class="draft-fab-text">{{ draftSaving ? '保存中' : '存草稿' }}</span>
+          </button>
+        </div>
       </main>
     `
   };
