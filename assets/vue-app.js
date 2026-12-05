@@ -17,13 +17,12 @@
     tech: 'tech',
     'wechat-open': 'wechatOpen'
   };
-  const adminTabs = ['orders', 'settings', 'shift', 'technicians'];
+  const adminTabs = ['orders', 'stats', 'settings', 'shift', 'technicians'];
 
   function normalizeAdminTab(tab) {
     return adminTabs.includes(tab) ? tab : 'orders';
   }
 
-  function routeFromHash() {
     // ===== 拍照留证通用逻辑（2026-11-16）=====
 const EVIDENCE_NODE_LABELS = {
   intake: '接机留证',
@@ -77,10 +76,27 @@ async function compressImageFile(file, maxEdge = 2000, quality = 0.82) {
   }
 }
 
-async function uploadEvidenceFiles(orderId, node, files, note = '') {
+async function uploadEvidenceFiles(orderId, node, files, note = '', limits = null) {
   const results = [];
-  for (const file of Array.from(files || [])) {
+  const all = Array.from(files || []);
+  const maxImages = limits && limits.maxImages ? limits.maxImages : Infinity;
+  const maxVideos = limits && limits.maxVideos ? limits.maxVideos : Infinity;
+  const maxVideoBytes = limits && limits.maxVideoBytes ? limits.maxVideoBytes : (300 * 1024 * 1024);
+  let imgCount = 0, vidCount = 0;
+  for (const file of all) {
     const type = /^video\//.test(file.type) ? 'video' : 'image';
+    if (type === 'image' && imgCount >= maxImages) {
+      results.push({ ok: false, name: file.name, message: '图片数量超限：本次最多上传 ' + maxImages + ' 张' });
+      continue;
+    }
+    if (type === 'video' && vidCount >= maxVideos) {
+      results.push({ ok: false, name: file.name, message: '视频数量超限：本次最多上传 ' + maxVideos + ' 份' });
+      continue;
+    }
+    if (type === 'video' && file.size > maxVideoBytes) {
+      results.push({ ok: false, name: file.name, message: '视频超过 ' + Math.round(maxVideoBytes / 1024 / 1024) + 'MB，请压缩后再传' });
+      continue;
+    }
     let payload = file;
     if (type === 'image') {
       payload = await compressImageFile(file);
@@ -89,6 +105,7 @@ async function uploadEvidenceFiles(orderId, node, files, note = '') {
         continue;
       }
     }
+    if (type === 'image') imgCount++; else vidCount++;
     const fd = new FormData();
     fd.append('order_id', String(orderId));
     fd.append('node', node);
@@ -120,6 +137,122 @@ function summarizeUploadResults(results, successLabel) {
   return `已上传 ${results.length} 个${successLabel}`;
 }
 
+// ===== 接机草稿（2026-12-05）：IndexedDB 存文本 + 5 张留证 Blob =====
+const INTAKE_DRAFT_DB = 'fdx-intake-draft';
+const INTAKE_DRAFT_STORE = 'drafts';
+const INTAKE_ENV_KEY = 'fdx_intake_env_id';
+
+function intakeEnvId() {
+  let id = '';
+  try { id = localStorage.getItem(INTAKE_ENV_KEY) || ''; } catch (err) { id = ''; }
+  if (!id) {
+    id = 'env-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    try { localStorage.setItem(INTAKE_ENV_KEY, id); } catch (err) { /* 隐私模式降级为会话内内存 id */ }
+  }
+  return id;
+}
+
+function intakeDraftKey() {
+  return 'intake:' + intakeEnvId();
+}
+
+function openIntakeDraftDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+      reject(new Error('当前浏览器不支持草稿存储'));
+      return;
+    }
+    const req = indexedDB.open(INTAKE_DRAFT_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(INTAKE_DRAFT_STORE)) {
+        db.createObjectStore(INTAKE_DRAFT_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('打开草稿存储失败'));
+  });
+}
+
+async function writeIntakeDraft(draft) {
+  const db = await openIntakeDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(INTAKE_DRAFT_STORE, 'readwrite');
+    tx.objectStore(INTAKE_DRAFT_STORE).put(draft, intakeDraftKey());
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error('写入草稿失败')); };
+    tx.onabort = () => { db.close(); reject(tx.error || new Error('写入草稿被中断')); };
+  });
+}
+
+async function readIntakeDraft() {
+  const db = await openIntakeDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(INTAKE_DRAFT_STORE, 'readonly');
+    const req = tx.objectStore(INTAKE_DRAFT_STORE).get(intakeDraftKey());
+    req.onsuccess = () => { db.close(); resolve(req.result || null); };
+    req.onerror = () => { db.close(); reject(req.error || new Error('读取草稿失败')); };
+  });
+}
+
+async function removeIntakeDraft() {
+  const db = await openIntakeDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(INTAKE_DRAFT_STORE, 'readwrite');
+    tx.objectStore(INTAKE_DRAFT_STORE).delete(intakeDraftKey());
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error('删除草稿失败')); };
+  });
+}
+
+function collectIntakeForm(form) {
+  const out = {};
+  if (!form) return out;
+  form.querySelectorAll('input,select,textarea').forEach((el) => {
+    const name = el.getAttribute('name');
+    if (!name || el.disabled || el.readOnly) return;
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      if (!el.checked) return;
+      if (!Object.prototype.hasOwnProperty.call(out, name)) out[name] = [];
+      out[name].push(el.value);
+    } else {
+      out[name] = el.value;
+    }
+  });
+  return out;
+}
+
+function applyIntakeForm(form, values) {
+  if (!form || !values) return;
+  form.querySelectorAll('input,select,textarea').forEach((el) => {
+    const name = el.getAttribute('name');
+    if (!name || !Object.prototype.hasOwnProperty.call(values, name)) return;
+    const value = values[name];
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      el.checked = Array.isArray(value) ? value.indexOf(el.value) !== -1 : value === el.value;
+    } else if (!el.readOnly) {
+      el.value = value == null ? '' : String(value);
+    }
+  });
+}
+
+// 新工单提醒：对比上次 id 集合，出现新 id 时把 flag 置真 duration 毫秒
+function flashOnNew(vm, ids, flagName, duration) {
+  const seenKey = '__seen_' + flagName;
+  const prev = vm[seenKey] || null;
+  const now = (ids || []).map((x) => String(x)).sort().join(',');
+  vm[seenKey] = now;
+  if (prev === null || now === prev) return;
+  const prevSet = new Set(prev ? prev.split(',') : []);
+  const hasNew = (ids || []).some((x) => !prevSet.has(String(x)));
+  if (!hasNew) return;
+  vm[flagName] = true;
+  const timerKey = '__flashTimer_' + flagName;
+  if (vm[timerKey]) clearTimeout(vm[timerKey]);
+  vm[timerKey] = setTimeout(() => { vm[flagName] = false; }, duration || 5000);
+}
+
+  function routeFromHash() {
 const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     const rawRoute = rawHash.startsWith('/') ? rawHash : `/${rawHash}`;
     const [pathPart, queryString = ''] = rawRoute.split('?');
@@ -373,6 +506,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <a class="button" href="#/login">现场值班登录</a>
             <a class="button" href="#/admin-login">管理后台</a>
           </div>
+          <p class="lead">技术员和小干事可以按需下载云上飞扬 APP：</p>
+          <p class="app-download-url"><a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">https://foc.feiyang.ac.cn/</a></p>
         </section>
       </main>
     `
@@ -622,10 +757,30 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
 
   const IntakePage = {
     data() {
-      return { odd: '----', even: '----', position: '', isSubmitting: false, formVersion: 0, submissionToken: makeSubmissionToken('intake'), evidenceOrder: null, evidenceFiles: null, evidenceBusy: false, evidenceResult: '' };
+      return { odd: '----', even: '----', position: '', isSubmitting: false, formVersion: 0, submissionToken: makeSubmissionToken('intake'), intakeClosed: null, evidenceOrder: null, evidenceFiles: null, evidenceBusy: false, evidenceResult: '',
+        intakeShots: { A: null, B: null, C: null, D: null, POWER: null },
+        intakeShotLabels: ['A面', 'B面', 'C面', 'D面', '开机正常画面'],
+        intakeShotKeys: ['A', 'B', 'C', 'D', 'POWER'],
+        draftAvailable: false, draftSavedAt: 0, draftSaving: false, draftRestoredKeys: [], draftTouched: false, envLabel: '', albumKey: '' };
+    },
+    computed: {
+      draftSavedText() {
+        if (!this.draftSavedAt) return '点击保存当前填写内容为草稿';
+        const d = new Date(this.draftSavedAt);
+        return '上次草稿：' + d.toLocaleString('zh-CN');
+      }
     },
     methods: {
       async refreshNumbers() {
+        // 锁定活动会关闭开单入口，接口返回 423；这里顺带把提示文案取回来
+        const probe = await api('orders.next_number&position=1', null, 'GET');
+        if (probe.status === 423) {
+          this.intakeClosed = probe.message || '接机开单入口已关闭';
+          this.odd = '----';
+          this.even = '----';
+          return;
+        }
+        this.intakeClosed = null;
         const [odd, even] = await Promise.all([
           loadNextNumber('1').catch(() => ''),
           loadNextNumber('4').catch(() => '')
@@ -643,7 +798,15 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       async submit(event, addNext = false) {
         if (this.isSubmitting) return;
+        if (this.intakeClosed) {
+          showGlobalMessage({ success: false, message: this.intakeClosed });
+          return;
+        }
         if (!event.currentTarget.reportValidity()) return;
+        if (!this.intakeShotsReady()) {
+          showGlobalMessage({ success: false, message: '请先上传接机 5 张留证：' + this.intakeShotsMissing().join('、') });
+          return;
+        }
         const payload = formToPayload(event.currentTarget);
         payload.intake_token = this.submissionToken;
         this.isSubmitting = true;
@@ -657,6 +820,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             this.evidenceResult = '';
             await nextTick();
             if (this.$refs.evidenceInput) this.$refs.evidenceInput.value = '';
+            await this.uploadIntakeShots();
+            this.clearIntakeShots();
+            await this.clearDraft(false);
           }
           const keep = payload.position || '';
           this.position = addNext ? keep : '';
@@ -677,13 +843,64 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           this.isSubmitting = false;
         }
       },
+      onIntakeShot(key, event) {
+        const input = event && event.target;
+        const f = input && input.files && input.files[0];
+        if (!f) {
+          if (input && input.hasAttribute && input.hasAttribute('capture')) {
+            showGlobalMessage({ success: false, message: '拍摄后文件未自动填入，请点该格“相册选”选择刚拍的照片；已填内容仍保留在草稿里' });
+          }
+          return;
+        }
+        this.intakeShots[key] = f;
+        this.draftRestoredKeys = this.draftRestoredKeys.filter((k) => k !== key);
+        // 拍到文件立即进缓存，再回填表单状态；退出也不丢
+        this.scheduleDraftSave();
+      },
+      openShotAlbum(idx) {
+        this.albumKey = this.intakeShotKeys[idx];
+        const el = this.$refs.shotAlbumInput;
+        if (el) { el.value = ''; el.click(); }
+      },
+      onShotPicked(event) {
+        const key = this.albumKey;
+        this.albumKey = '';
+        if (key) this.onIntakeShot(key, event);
+      },
+      intakeShotsReady() {
+        return this.intakeShotKeys.every((k) => !!this.intakeShots[k]);
+      },
+      intakeShotsMissing() {
+        return this.intakeShotKeys.filter((k) => !this.intakeShots[k]).map((k) => this.intakeShotLabels[this.intakeShotKeys.indexOf(k)]);
+      },
+      clearIntakeShots() {
+        this.intakeShots = { A: null, B: null, C: null, D: null, POWER: null };
+        this.intakeShotKeys.forEach((k) => { const el = this.$refs['shot_' + k]; if (el) el.value = ''; });
+      },
+      async uploadIntakeShots() {
+        if (!this.evidenceOrder) return;
+        this.evidenceBusy = true;
+        try {
+          const results = [];
+          for (const k of this.intakeShotKeys) {
+            const f = this.intakeShots[k];
+            if (!f) continue;
+            const r = await uploadEvidenceFiles(this.evidenceOrder.id, 'intake', [f], '接机强制留证-' + this.intakeShotLabels[this.intakeShotKeys.indexOf(k)]);
+            results.push(...r);
+          }
+          this.evidenceResult = summarizeUploadResults(results, '接机留证(5张)');
+          if (results.every((item) => item.ok)) this.evidenceOrder = null;
+        } finally {
+          this.evidenceBusy = false;
+        }
+      },
       async submitEvidence() {
         if (!this.evidenceOrder || this.evidenceBusy) return;
         const files = this.evidenceFiles;
         if (!files || !files.length) return;
         this.evidenceBusy = true;
         try {
-          const results = await uploadEvidenceFiles(this.evidenceOrder.id, 'intake', files, '接机初始状态');
+          const results = await uploadEvidenceFiles(this.evidenceOrder.id, 'intake', files, '接机初始状态', { maxImages: 5 });
           this.evidenceResult = summarizeUploadResults(results, '接机留证');
           if (results.every((item) => item.ok)) this.evidenceOrder = null;
           this.evidenceFiles = null;
@@ -693,7 +910,84 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           this.evidenceBusy = false;
         }
       },
+      scheduleDraftSave() {
+        this.draftTouched = true;
+        clearTimeout(this._draftTimer);
+        this._draftTimer = setTimeout(() => { this.saveDraft(false); }, 400);
+      },
+      async saveDraft(showTip = true) {
+        if (this.draftSaving) return;
+        this.draftSaving = true;
+        try {
+          const shots = {};
+          this.intakeShotKeys.forEach((k) => {
+            const f = this.intakeShots[k];
+            shots[k] = f ? { blob: f, name: f.name || (k + '.jpg'), type: f.type || 'image/jpeg' } : null;
+          });
+          const savedAt = Date.now();
+          await writeIntakeDraft({
+            savedAt,
+            envId: intakeEnvId(),
+            envLabel: this.envLabel,
+            position: this.position || '',
+            form: collectIntakeForm(this.$refs.form),
+            shots
+          });
+          this.draftAvailable = true;
+          this.draftSavedAt = savedAt;
+          if (showTip) showGlobalMessage({ success: true, message: '草稿已保存到本机，下次进入可恢复' });
+        } catch (err) {
+          if (showTip) showGlobalMessage({ success: false, message: '草稿保存失败：' + ((err && err.message) || '未知错误') });
+        } finally {
+          this.draftSaving = false;
+        }
+      },
+      async restoreDraft(showTip = true) {
+        let draft = null;
+        try { draft = await readIntakeDraft(); } catch (err) { draft = null; }
+        if (!draft) {
+          if (showTip) showGlobalMessage({ success: false, message: '没有可恢复的草稿' });
+          return;
+        }
+        this.position = draft.position || '';
+        await nextTick();
+        applyIntakeForm(this.$refs.form, draft.form || {});
+        const shots = {};
+        const restored = [];
+        this.intakeShotKeys.forEach((k) => {
+          const item = draft.shots && draft.shots[k];
+          if (item && item.blob) {
+            shots[k] = new File([item.blob], item.name || (k + '.jpg'), { type: item.type || 'image/jpeg' });
+            restored.push(k);
+          } else {
+            shots[k] = null;
+          }
+        });
+        this.intakeShots = shots;
+        this.draftRestoredKeys = restored;
+        this.draftAvailable = true;
+        this.draftSavedAt = Number(draft.savedAt || 0);
+        if (showTip) showGlobalMessage({ success: true, message: '已恢复上次未提交的草稿' });
+      },
+      async clearDraftConfirm() {
+        if (!this.draftAvailable) {
+          showGlobalMessage({ success: true, message: '当前没有草稿' });
+          return;
+        }
+        if (!window.confirm('确认清空草稿和缓存图片？清空后需要重新填写。')) return;
+        await this.clearDraft(true);
+      },
+      async clearDraft(showTip = true) {
+        clearTimeout(this._draftTimer);
+        this.draftTouched = false;
+        try { await removeIntakeDraft(); } catch (err) { /* 清不掉也不影响主流程 */ }
+        this.draftAvailable = false;
+        this.draftSavedAt = 0;
+        this.draftRestoredKeys = [];
+        if (showTip) showGlobalMessage({ success: true, message: '草稿与缓存图片已清空' });
+      },
       async resetForm() {
+        await this.clearDraft(false);
         this.position = '';
         this.submissionToken = makeSubmissionToken('intake');
         this.formVersion += 1;
@@ -703,18 +997,29 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       }
     },
     mounted() {
+      this.envLabel = intakeEnvId().replace('env-', '');
       this.refreshNumbers();
+      this.restoreDraft(false);
+    },
+    unmounted() {
+      // 卸载时不再写草稿：400ms 防抖已落盘，卸载期 $refs 可能失效反而覆盖成空表单。
+      clearTimeout(this._draftTimer);
     },
     template: `
       <main class="shell">
         <Topbar label="订单录入" home="#/workbench"></Topbar>
         <section class="card">
           <h1>订单录入</h1>
+          <div v-if="intakeClosed" class="notice danger intake-closed-banner">
+            <strong>开单入口已关闭</strong>
+            <p>{{ intakeClosed }}</p>
+            <p class="muted">如需恢复开单，请在管理后台解锁当前活动。</p>
+          </div>
           <div class="number-grid" aria-live="polite">
             <div class="number-panel number-panel-blue"><h2>1号位 (单号)</h2><p>负责录入：0001, 0003, 0005...</p><strong>{{ odd }}</strong></div>
             <div class="number-panel number-panel-green"><h2>4号位 (双号)</h2><p>负责录入：0002, 0004, 0006...</p><strong>{{ even }}</strong></div>
           </div>
-          <form :key="formVersion" ref="form" class="form intake-form" @submit.prevent="submit($event, false)">
+          <form :key="formVersion" ref="form" class="form intake-form" :class="{ 'intake-form-locked': !!intakeClosed }" @input="scheduleDraftSave" @change="scheduleDraftSave" @submit.prevent="submit($event, false)">
             <div class="form-strip">
               <label>录入位置
                 <select name="position" v-model="position" @change="selectPosition" required>
@@ -770,23 +1075,40 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <label>需要进行备份的重要数据<textarea name="important_data" rows="2" maxlength="200"></textarea></label>
               <label>对于故障或维修要求的补充描述<textarea name="repair_notes" rows="2" maxlength="200"></textarea></label>
             </section>
+            <section class="form-section intake-evidence-required">
+              <h2>接机强制留证（恰好 5 张，不多不少）</h2>
+              <p class="muted">1/4 号位接机必须且仅上传：A/B/C/D 四个面 + 开机正常画面共 5 张，用于记录接机初始状态。未上传齐无法提交订单。</p>
+              <div class="intake-shot-grid">
+                <label v-for="(label, idx) in intakeShotLabels" :key="label" class="intake-shot">
+                  <span>{{ label }}</span>
+                  <button type="button" class="shot-album-btn" :disabled="evidenceBusy" @click="openShotAlbum(idx)">相册</button>
+                  <em :class="intakeShots[intakeShotKeys[idx]] ? 'shot-ok' : 'shot-missing'">{{ intakeShots[intakeShotKeys[idx]] ? (draftRestoredKeys.includes(intakeShotKeys[idx]) ? '已恢复' : '已上传') : '待上传' }}</em>
+                </label>
+              </div>
+              <input type="file" accept="image/*" ref="shotAlbumInput" class="shot-album-input" @change="onShotPicked($event)">
+            </section>
             <label>备注<textarea name="notes" rows="2" maxlength="200" placeholder="其他需要说明的情况..."></textarea></label>
             <p class="evidence-clause">维修流程提示：本机维修过程将拍照留存，取机时可向工作人员索取查看。</p>
             <div class="form-actions">
               <button class="button" type="button" :disabled="isSubmitting" @click="resetForm">重置</button>
               <button ref="submitBtn" class="button primary" type="submit" :disabled="isSubmitting">{{ isSubmitting ? '提交中...' : '提交订单' }}</button>
               <button class="button success" type="button" :disabled="isSubmitting" @click="submit({ currentTarget: $refs.form, submitter: $event.currentTarget }, true)">{{ isSubmitting ? '提交中...' : '提交并添加下一个' }}</button>
+              <span v-if="!intakeShotsReady()" class="shot-hint">接机留证还差 {{ intakeShotsMissing().join('、') }}</span>
             </div>
           </form>
         </section>
-        <section v-if="evidenceOrder" class="card evidence-card">
+        <section v-if="evidenceOrder && evidenceResult" class="card evidence-card">
           <h2>接机留证 · {{ evidenceOrder.order_no }}</h2>
-          <p class="muted">建议拍摄整机外观 1 张，记录接机初始状态（非强制，可跳过）。</p>
-          <input ref="evidenceInput" type="file" accept="image/*" capture="environment" multiple @change="evidenceFiles = $event.target.files">
-          <div class="form-actions"><button class="button primary" type="button" :disabled="evidenceBusy || !evidenceFiles || !evidenceFiles.length" @click="submitEvidence">{{ evidenceBusy ? '上传中...' : '上传接机留证' }}</button></div>
-          <p v-if="evidenceResult" class="evidence-result">{{ evidenceResult }}</p>
+          <p class="evidence-result">{{ evidenceResult }}</p>
         </section>
         <CurrentOrdersPanel ref="currentOrders"></CurrentOrdersPanel>
+        <span class="env-badge">环境 {{ envLabel }}</span>
+        <div class="draft-fab">
+          <button type="button" class="draft-fab-clear" :disabled="draftSaving" @click="clearDraftConfirm">清空</button>
+          <button type="button" class="draft-fab-main" :disabled="draftSaving" :title="draftSavedText" @click="saveDraft(true)">
+            <span class="draft-fab-text">{{ draftSaving ? '保存中' : '暂存' }}</span>
+          </button>
+        </div>
       </main>
     `
   };
@@ -981,7 +1303,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   const DispatchPage = {
     mixins: [QueueMixin],
     data() {
-      return { orders: [], technicians: [], search: '', activeStatus: 'waiting_assignment', claim: null, assignOrder: null, techSearch: '', assigningTechId: null, evidenceOrder: null, evidenceInputFiles: null, evidenceBusy: false, evidenceResult: '' };
+      return { orders: [], technicians: [], search: '', activeStatus: 'waiting_assignment', claim: null, assignOrder: null, techSearch: '', assigningTechId: null, evidenceOrder: null, evidenceInputFiles: null, evidenceBusy: false, evidenceResult: '', newOrderFlash: false };
     },
     computed: {
       statusTabs() {
@@ -1033,6 +1355,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         this.technicians = techResult.success ? (techResult.data.technicians || []) : [];
         this.orders = orderResults.flatMap((item) => item.data.orders || []);
+        flashOnNew(this, this.orders.map((o) => o.id), 'newOrderFlash', 5000);
       },
       countBadge(order, node) {
         const count = evidenceCountOf(order, node);
@@ -1050,7 +1373,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (!files || !files.length) return;
         this.evidenceBusy = true;
         try {
-          const results = await uploadEvidenceFiles(this.evidenceOrder.id, 'dispatch', files, '派单前核验');
+          const results = await uploadEvidenceFiles(this.evidenceOrder.id, 'dispatch', files, '派单前核验', { maxImages: 4 });
           this.evidenceResult = summarizeUploadResults(results, '派单留证');
           this.evidenceInputFiles = null;
           await nextTick();
@@ -1125,6 +1448,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     template: `
       <main class="ops-shell">
         <header class="ops-topbar"><a class="brand-mark" href="#/workbench">飞扬大修</a><span>6 号位领取机器</span></header>
+        <p class="notice danger dispatch-damage-notice" :class="{ 'new-order-flash': newOrderFlash }">⚠ 外观检查提醒：领取机器时如发现外观明显损坏（划痕、磕碰、屏幕破损、掉漆等），请务必先拍照留证再派单，避免后续责任纠纷。本环节拍照为提醒项、非强制。</p>
         <section class="ops-panel">
           <div class="queue-head"><div><p class="eyebrow">6 号位</p><h1>{{ activeTab.label }}</h1></div><div class="queue-counter"><strong>{{ filtered.length }}</strong><span>{{ filtered.length }}/{{ activeStatusTotal }} 单</span></div></div>
           <nav class="status-tabs" aria-label="订单状态">
@@ -1156,8 +1480,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <div class="modal-backdrop" @click="evidenceOrder = null"></div>
           <section class="modal-panel">
             <div class="section-head"><h1>派单留证 · {{ evidenceOrder.order_no }}</h1><button class="button" type="button" @click="evidenceOrder = null">关闭</button></div>
-            <p class="muted">建议拍摄 A/B/C/D 四个面（可分多次上传）；需要时一并拍开机画面。仅图片。</p>
-            <input ref="evidenceModalInput" type="file" accept="image/*" capture="environment" multiple @change="evidenceInputFiles = $event.target.files">
+            <p class="notice danger">⚠ 若发现外观明显损坏，请务必拍下损坏部位留存！这是后续责任判定的关键证据。</p>
+            <p class="muted">每次上传图片少于 5 张（最多 4 张）；建议拍摄 A/B/C/D 四个面（可分多次上传）；发现外观问题请重点拍摄损坏处，需要时一并拍开机画面。仅图片。</p>
+            <input ref="evidenceModalInput" type="file" accept="image/*" multiple @change="evidenceInputFiles = $event.target.files">
             <div class="form-actions"><button class="button primary" type="button" :disabled="evidenceBusy || !evidenceInputFiles || !evidenceInputFiles.length" @click="submitEvidence">{{ evidenceBusy ? '上传中...' : '上传派单留证' }}</button></div>
             <p v-if="evidenceResult" class="evidence-result">{{ evidenceResult }}</p>
           </section>
@@ -1197,7 +1522,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   const ServicePage = {
     mixins: [QueueMixin],
     data() {
-      return { orders: [], search: '', activeStatus: 'repairing', completeOrder: null, pickupOrder: null, sms: null, pickupConfirmOrder: null, evidenceOrder: null, evidenceInputFiles: null, evidenceBusy: false, evidenceResult: '', pickupEvidenceFiles: null, pickupEvidenceBusy: false, pickupEvidenceResult: '' };
+      return { orders: [], search: '', activeStatus: 'repairing', completeOrder: null, pickupOrder: null, sms: null, pickupConfirmOrder: null, evidenceOrder: null, evidenceInputFiles: null, evidenceBusy: false, evidenceResult: '', pickupEvidenceFiles: null, pickupEvidenceBusy: false, pickupEvidenceResult: '', newOrderFlash: false };
     },
     computed: {
       statusTabs() {
@@ -1236,6 +1561,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           return;
         }
         this.orders = results.flatMap((item) => item.data.orders || []);
+        flashOnNew(this, this.orders.map((o) => o.id), 'newOrderFlash', 5000);
       },
       openComplete(order) {
         this.completeOrder = order;
@@ -1257,7 +1583,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (!files || !files.length) return;
         this.evidenceBusy = true;
         try {
-          const results = await uploadEvidenceFiles(this.evidenceOrder.id, 'receive', files, '5号位收机状态');
+          const results = await uploadEvidenceFiles(this.evidenceOrder.id, 'receive', files, '5号位收机状态', { maxImages: 4 });
           this.evidenceResult = summarizeUploadResults(results, '收机留证');
           this.evidenceInputFiles = null;
           await nextTick();
@@ -1276,7 +1602,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (!files || !files.length) return;
         this.pickupEvidenceBusy = true;
         try {
-          const results = await uploadEvidenceFiles(this.pickupOrder.id, 'return', files, '机主取机状态');
+          const results = await uploadEvidenceFiles(this.pickupOrder.id, 'return', files, '机主取机状态', { maxImages: 4 });
           this.pickupEvidenceResult = summarizeUploadResults(results, '取机留证');
           this.pickupEvidenceFiles = null;
           await nextTick();
@@ -1347,6 +1673,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     template: `
       <main class="ops-shell">
         <header class="ops-topbar"><a class="brand-mark" href="#/workbench">飞扬大修</a><span>5 号位送还与取机</span></header>
+        <p class="notice danger service-workflow-notice" :class="{ 'new-order-flash': newOrderFlash }">⚠ 5号位须知：①接到修好的机器先给机主发短信通知（避免遗忘），并检查整体有无划痕损伤，发现后拍照留存；②交机给机主时务必提醒机主确认责任归属。</p>
         <section class="ops-panel">
           <div class="queue-head"><div><p class="eyebrow">5 号位</p><h1>{{ activeTab.label }}</h1></div><div class="queue-counter"><strong>{{ filtered.length }}</strong><span>{{ filtered.length }}/{{ activeStatusTotal }} 单</span></div></div>
           <nav class="status-tabs" aria-label="订单状态">
@@ -1358,7 +1685,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <div class="order-board">
             <article class="queue-card" v-for="order in filtered" :key="order.id">
               <div class="queue-card-main">
-                <div class="order-heading"><strong>{{ order.order_no }}</strong><span class="status-pill">{{ statusLabel(order.status) }}</span></div>
+                <div class="order-heading"><strong>{{ order.order_no }}</strong><span class="status-pill">{{ statusLabel(order.status) }}</span><span v-if="order.status === 'ready_for_pickup' && !order.sms_sent" class="status-pill sms-unsent-pill">未通知</span><span v-else-if="order.status === 'notified'" class="status-pill sms-sent-pill">已通知</span></div>
                 <div class="queue-meta"><span>{{ ownerLine(order) }}</span><span>{{ deviceLine(order) }}</span><span>{{ order.created_at }}</span></div>
                 <div class="tag-row"><span class="tag" v-for="tag in serviceTypes(order.service_types)" :key="tag">{{ tag }}</span><span v-if="!serviceTypes(order.service_types).length" class="tag muted-tag">未选服务</span></div>
                 <p class="queue-problem">{{ order.problem_description || '未填故障描述' }}</p>
@@ -1399,6 +1726,15 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <div class="modal-backdrop" @click="pickupConfirmOrder = null"></div>
           <section class="modal-panel pickup-confirm-panel">
             <div class="section-head"><h1>取机前确认</h1><button class="button" type="button" @click="pickupConfirmOrder = null">关闭</button></div>
+            <p v-if="!pickupConfirmOrder.sms_sent" class="notice warn sms-missing-notice">
+              ⚠ 这单<strong>还没有发过取机通知</strong>（当前状态：{{ statusLabel(pickupConfirmOrder.status) }}）。
+              如果机主已在现场、已口头通知，可以直接继续；否则请先返回并点「短信通知」。
+              <strong>提醒不拦截，继续取机会留下"未通知"的记录。</strong>
+            </p>
+            <p v-else class="notice ok sms-sent-notice">
+              ✓ 已发过取机通知：{{ pickupConfirmOrder.sms_last_sent_at }}（共 {{ pickupConfirmOrder.sms_sent_count }} 次）。
+            </p>
+            <p class="notice danger">⚠ 交机时请当面提醒机主确认责任归属：离柜后出现的损坏由机主自行负责。请机主签字确认。</p>
             <div class="pickup-confirm-warning">
               <p>请确保电脑无维修造成的损坏，并确认<strong>飞扬俱乐部及相关技术员不承担任何后续问题相关责任</strong>。</p>
               <p class="muted">确认后才能进入机主签字环节。</p>
@@ -1417,8 +1753,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <input type="hidden" name="order_id" :value="pickupOrder.id">
               <label>备注<textarea name="notes" rows="2"></textarea></label>
               <div class="evidence-block">
-                <strong>取机留证拍照（非强制补充证据）</strong>
-                <input ref="pickupEvidenceInput" type="file" accept="image/*" capture="environment" multiple @change="pickupEvidenceFiles = $event.target.files">
+                <strong>交机确认：请提醒机主确认责任归属</strong>
+              <p class="notice danger">⚠ 机主取机签字前，请当面说明：机器离柜后产生的损坏由机主自行负责，确认无误再签字。</p>
+              <strong>取机留证拍照（非强制补充证据）</strong>
+                <input ref="pickupEvidenceInput" type="file" accept="image/*" multiple @change="pickupEvidenceFiles = $event.target.files">
                 <button class="button" type="button" :disabled="pickupEvidenceBusy || !pickupEvidenceFiles || !pickupEvidenceFiles.length" @click="uploadPickupEvidence">{{ pickupEvidenceBusy ? '上传中...' : '上传取机留证' }}</button>
                 <p v-if="pickupEvidenceResult" class="evidence-result">{{ pickupEvidenceResult }}</p>
               </div>
@@ -1431,8 +1769,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <div class="modal-backdrop" @click="evidenceOrder = null"></div>
           <section class="modal-panel">
             <div class="section-head"><h1>收机留证 · {{ evidenceOrder.order_no }}</h1><button class="button" type="button" @click="evidenceOrder = null">关闭</button></div>
-            <p class="muted">5 号位收到技术员交还的机器后，建议先拍照记录当前状态（非强制，可跳过）。仅图片。</p>
-            <input ref="evidenceModalInput" type="file" accept="image/*" capture="environment" multiple @change="evidenceInputFiles = $event.target.files">
+            <p class="notice danger">⚠ 请先给机主发送短信通知，再检查整机有无划痕损伤；发现明显损伤务必拍照留存，避免纠纷。</p>
+            <p class="muted">收机留证：拍摄当前机器状态，仅图片（单次最多 4 张）。</p>
+            <input ref="evidenceModalInput" type="file" accept="image/*" multiple @change="evidenceInputFiles = $event.target.files">
             <div class="form-actions"><button class="button primary" type="button" :disabled="evidenceBusy || !evidenceInputFiles || !evidenceInputFiles.length" @click="submitEvidence">{{ evidenceBusy ? '上传中...' : '上传收机留证' }}</button></div>
             <p v-if="evidenceResult" class="evidence-result">{{ evidenceResult }}</p>
           </section>
@@ -1466,8 +1805,12 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         techPreFiles: null,
         techPreResult: '',
         techDoneFiles: null,
+        techDoneImgs: null,
+        techDoneVid: null,
         evidenceBusy: false,
-        evidenceResult: ''
+        evidenceResult: '',
+        pendingStartOrder: null,
+        newOrderFlash: false
       };
     },
     computed: {
@@ -1775,6 +2118,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         this.orders = data.data.orders || [];
         this.pool = data.data.pool || [];
+        flashOnNew(this, this.pool.map((o) => o.id), 'newOrderFlash', 5000);
         this.syncDetailOrder();
         await nextTick();
         bindSignaturePads(this.$refs.techRepairModal);
@@ -1787,11 +2131,16 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (!files || !files.length) return;
         this.evidenceBusy = true;
         try {
-          const results = await uploadEvidenceFiles(this.detailOrder.id, node, files);
+          const limits = node === 'post_repair'
+            ? { maxImages: 5, maxVideos: 1, maxVideoBytes: 300 * 1024 * 1024 }
+            : { maxImages: 4, maxVideos: 0 };
+          const results = await uploadEvidenceFiles(this.detailOrder.id, node, files, '', limits);
           if (node === 'pre_repair') this.techPreResult = summarizeUploadResults(results, successLabel);
           else this.evidenceResult = summarizeUploadResults(results, successLabel);
           this.techPreFiles = null;
           this.techDoneFiles = null;
+          this.techDoneImgs = null;
+          this.techDoneVid = null;
           await nextTick();
           for (const ref of inputRefs) {
             if (this.$refs[ref]) this.$refs[ref].value = '';
@@ -1804,7 +2153,24 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         this.uploadTechEvidence('pre_repair', this.techPreFiles, ['techPreInput'], '开工前留证');
       },
       uploadTechDoneEvidence() {
-        this.uploadTechEvidence('post_repair', this.techDoneFiles, ['techDoneImgInput', 'techDoneVidInput'], '完成留证');
+        const imgs = Array.from(this.techDoneImgs || []);
+        const vids = this.techDoneVid ? [this.techDoneVid] : [];
+        const combined = imgs.concat(vids);
+        if (!combined.length) return;
+        if (imgs.length > 5) { showGlobalMessage({ success: false, message: '完成留证图片最多 5 张，请重新选择' }); return; }
+        this.uploadTechEvidence('post_repair', combined, ['techDoneImgInput', 'techDoneVidInput'], '完成留证');
+      },
+      requestStart(order) {
+        this.pendingStartOrder = order;
+      },
+      async confirmStart(event) {
+        const order = this.pendingStartOrder;
+        this.pendingStartOrder = null;
+        if (!order) return;
+        await this.start(order, event);
+      },
+      cancelStart() {
+        this.pendingStartOrder = null;
       },
       async start(order, event) {
         const data = await runWithButton(event.currentTarget, () => this.runTechnicianRequest(
@@ -1867,6 +2233,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     template: `
       <main class="shell compact">
         <Topbar label="技术员工作台" home="#/"></Topbar>
+        <p v-if="technician" class="notice danger tech-new-order-notice" :class="{ 'new-order-flash': newOrderFlash }">⚠ 发现明显外观问题请先拍照留证再开始维修！</p>
         <div v-if="error" class="notice danger">登录状态异常，请重新登录。</div>
         <section v-if="!technician" class="card">
           <h1>技术员登录</h1>
@@ -1931,6 +2298,18 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               </form>
             </section>
           </div>
+        <div v-if="pendingStartOrder" class="modal modal-top" aria-hidden="false">
+          <div class="modal-backdrop" @click="cancelStart"></div>
+          <section class="modal-panel">
+            <div class="section-head"><h1>开始维修前确认</h1><button class="button" type="button" @click="cancelStart">取消</button></div>
+            <p class="notice danger" style="font-size:16px;line-height:1.7">⚠ 请确认：机器是否存在明显外观问题（划痕、磕碰、屏幕破损、掉漆等）？<br>如发现明显外观问题，请<strong>先拍照留证</strong>，再开始维修，避免后续责任纠纷。</p>
+            <p class="muted">工单：{{ pendingStartOrder.order_no }} · 请在确认前完成必要拍照。</p>
+            <div class="form-actions">
+              <button class="button" type="button" @click="cancelStart">返回，先去拍照</button>
+              <button class="button primary" type="button" @click="confirmStart($event)">已确认外观，开始维修</button>
+            </div>
+          </section>
+        </div>
         <div v-if="detailOrder" class="modal" aria-hidden="false" @keydown.esc="closeOrder">
           <div class="modal-backdrop" @click="closeOrder"></div>
           <section ref="techRepairModal" class="modal-panel modal-panel-wide">
@@ -1947,14 +2326,15 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               </section>
               <section class="detail-block" v-if="detailOrder.status === 'assigned'">
                 <h2>开工前留证</h2>
-                <p class="muted">开工前建议拍摄接手时整机状态（非强制，作为补充证据）。</p>
-                <input ref="techPreInput" type="file" accept="image/*" capture="environment" multiple @change="techPreFiles = $event.target.files">
+                <p class="notice danger">⚠ 发现明显外观问题（划痕、磕碰、屏幕破损等），请务必先拍照留证再开始维修！</p>
+                <p class="muted">建议拍摄接手时整机状态，作为补充证据（非强制）。</p>
+                <input ref="techPreInput" type="file" accept="image/*" multiple @change="techPreFiles = $event.target.files">
                 <div class="form-actions"><button class="button" type="button" :disabled="evidenceBusy || !techPreFiles || !techPreFiles.length" @click="uploadTechPreEvidence">{{ evidenceBusy ? '上传中...' : '上传开工前留证' }}</button></div>
                 <p v-if="techPreResult" class="evidence-result">{{ techPreResult }}</p>
               </section>
               <section class="detail-block" v-if="detailOrder.status === 'assigned'">
                 <h2>维修操作</h2>
-                <div class="form-actions"><button class="button primary" type="button" @click="start(detailOrder, $event)">开始维修</button></div>
+                <div class="form-actions"><button class="button primary" type="button" @click="requestStart(detailOrder)">开始维修</button></div>
               </section>
               <section class="detail-block" v-else-if="detailOrder.status === 'repairing'">
                 <h2>维修记录</h2>
@@ -1965,13 +2345,15 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                   <label>维修结果<select name="result"><option value="fixed">已修复</option><option value="partially_fixed">部分修复</option><option value="unfixed">未修复</option><option value="needs_followup">需后续处理</option></select></label>
                   <label>备注<textarea name="notes" rows="2"></textarea></label>
                   <div class="evidence-block">
-                    <strong>维修完成留证（图片或视频，非强制）</strong>
-                    <p class="muted">建议维修完成后拍摄整机状态；也可录制短视频说明修复情况。仅此节点支持视频。</p>
+                    <strong>维修完成留证（图片最多 5 张 + 视频 1 份，非强制）</strong>
+                    <p class="muted">建议维修完成后拍摄整机状态（图片≤5张）；也可录制 1 份短视频（≤300MB）说明修复情况。仅此节点支持视频。</p>
                     <div class="evidence-inputs">
-                      <input ref="techDoneImgInput" type="file" accept="image/*" capture="environment" multiple @change="techDoneFiles = $event.target.files">
-                      <input ref="techDoneVidInput" type="file" accept="video/*" capture="environment" @change="techDoneFiles = $event.target.files">
+                      <input ref="techDoneImgInput" type="file" accept="image/*" multiple @change="techDoneImgs = $event.target.files">
+                      <input ref="techDoneVidInput" type="file" accept="video/*" @change="techDoneVid = $event.target.files[0]">
                     </div>
-                    <button class="button" type="button" :disabled="evidenceBusy || !techDoneFiles || !techDoneFiles.length" @click="uploadTechDoneEvidence">{{ evidenceBusy ? '上传中...' : '上传完成留证' }}</button>
+                    <p v-if="techDoneImgs && techDoneImgs.length" class="muted">已选图片 {{ techDoneImgs.length }} 张<template v-if="techDoneVid"> + 视频 1 份</template></p>
+                    <p v-else-if="techDoneVid" class="muted">已选视频 1 份</p>
+                    <button class="button" type="button" :disabled="evidenceBusy || ((!techDoneImgs || !techDoneImgs.length) && !techDoneVid)" @click="uploadTechDoneEvidence">{{ evidenceBusy ? '上传中...' : '上传完成留证' }}</button>
                     <p v-if="evidenceResult" class="evidence-result">{{ evidenceResult }}</p>
                   </div>
                   <div class="signature-pad" data-signature-pad><div class="signature-head"><strong>技术员签字</strong><button class="button" type="button" data-signature-clear>清除</button></div><canvas></canvas><input type="hidden" name="technician_signature"></div>
@@ -2076,11 +2458,28 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         technicians: [],
         shiftCodes: [],
         q: params.q || '',
+        orderNo: params.order_no || '',
         status: params.status || '',
+        trash: params.trash === '1',
+        statsRows: [],
+        statsBusy: false,
+        statsLoaded: false,
+        statsStart: params.start || '',
+        statsEnd: params.end || '',
+        statsSummary: { technicians: 0, orders: 0 },
         detail: null,
         editOrder: null,
         cancelTarget: null,
+        deleteTarget: null,
+        deleteReason: '',
+        purgeTarget: null,
+        purgeConfirmNo: '',
+        purgeBusy: false,
+        deletionRecords: [],
+        showDeletions: false,
         message: null,
+        totalMatched: 0,
+        truncated: false,
         openActionOrderId: null,
         actionPopoverStyle: {}
       };
@@ -2099,6 +2498,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       serviceTypes,
       ownerLine,
       deviceLine,
+      evidenceTotal(order) {
+        const counts = order && order.evidence_counts;
+        if (!counts || typeof counts !== 'object') return 0;
+        return Object.values(counts).reduce((sum, row) => sum + Number((row && row.total) || 0), 0);
+      },
       assignmentStatusLabel,
       repairResultLabel,
       smsStatusLabel,
@@ -2110,6 +2514,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (activityId) params.set('activity_id', String(activityId));
         if (this.status) params.set('status', this.status);
         if (this.q) params.set('q', this.q);
+        if (this.orderNo) params.set('order_no', this.orderNo);
+        if (this.trash) params.set('trash', '1');
         const suffix = params.toString();
         return `/admin/orders${suffix ? `?${suffix}` : ''}`;
       },
@@ -2121,7 +2527,85 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (this.selectedActivityId) params.set('activity_id', String(this.selectedActivityId));
         if (this.status) params.set('status', this.status);
         if (this.q) params.set('q', this.q);
+        if (this.orderNo) params.set('order_no', this.orderNo);
         return `api/index.php?${params.toString()}`;
+      },
+      batchCsvHref() {
+        const params = new URLSearchParams({ route: 'orders.export_csv', current: '0', limit: '2000' });
+        if (this.selectedActivityId) params.set('activity_id', String(this.selectedActivityId));
+        if (this.status) params.set('status', this.status);
+        if (this.q) params.set('q', this.q);
+        if (this.orderNo) params.set('order_no', this.orderNo);
+        return `api/index.php?${params.toString()}`;
+      },
+      activeFilterSummary() {
+        const bits = [];
+        if (this.orderNo) bits.push(`编号 ${this.orderNo}`);
+        if (this.q) bits.push(`关键词 ${this.q}`);
+        if (this.status) bits.push(`状态 ${statusLabel(this.status)}`);
+        return bits.join(' · ');
+      },
+      resetSearch() {
+        this.q = '';
+        this.orderNo = '';
+        this.status = '';
+        this.trash = false;
+        this.submitOrderSearch();
+      },
+      switchTrash(on) {
+        this.trash = !!on;
+        this.openActionOrderId = null;
+        this.submitOrderSearch();
+      },
+      async loadDeletions() {
+        const data = await api('orders.deletions&limit=200', null, 'GET');
+        if (data.success) this.deletionRecords = data.data.records || [];
+        else showGlobalMessage(data);
+      },
+      async loadStats() {
+        if (this.statsBusy) return;
+        this.statsBusy = true;
+        try {
+          const params = new URLSearchParams();
+          if (this.selectedActivityId) params.set('activity_id', String(this.selectedActivityId));
+          if (this.statsStart) params.set('start', this.statsStart);
+          if (this.statsEnd) params.set('end', this.statsEnd);
+          const data = await api(`orders.tech_stats&${params.toString()}`, null, 'GET');
+          if (data.success) {
+            this.statsRows = data.data.rows || [];
+            this.statsSummary = data.data.summary || { technicians: 0, orders: 0 };
+            this.statsLoaded = true;
+          } else showGlobalMessage(data);
+        } finally {
+          this.statsBusy = false;
+        }
+      },
+      clearStatsDates() {
+        this.statsStart = '';
+        this.statsEnd = '';
+        this.loadStats();
+      },
+      exportStatsCsv() {
+        if (!this.statsRows.length) {
+          showGlobalMessage({ success: false, message: '没有可导出的统计数据' });
+          return;
+        }
+        const esc = (value) => {
+          const text = value === null || value === undefined ? '' : String(value);
+          return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        };
+        const header = ['排名', 'ID', '技术员昵称', '校区', '手机号', '接单量', '志愿时长（h）'];
+        const lines = [header, ...this.statsRows.map((row) => [
+          row.rank, row.id, row.nickname, row.campus, row.phone, row.order_count, row.hours
+        ])].map((cells) => cells.map(esc).join(','));
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const activityName = this.selectedActivity ? this.selectedActivity.name : '全部活动';
+        link.href = url;
+        link.download = `飞扬大修接单统计-${activityName}-${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
       },
       orderExportHref(order) {
         return `api/index.php?route=orders.export&order_id=${Number(order.id)}`;
@@ -2150,14 +2634,26 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         this.technicians = technicians.success ? (technicians.data.technicians || []) : [];
         this.shiftCodes = shiftCodes.success ? (shiftCodes.data.shift_codes || []) : [];
+        if (this.tab === 'stats') await this.loadStats();
       },
       async loadOrders() {
         if (!this.selectedActivityId) return;
         this.openActionOrderId = null;
-        const params = new URLSearchParams({ current: '0', limit: '500', activity_id: String(this.selectedActivityId), q: this.q || '', status: this.status || '' });
+        const params = new URLSearchParams({
+          current: '0',
+          limit: '500',
+          activity_id: String(this.selectedActivityId),
+          q: this.q || '',
+          status: this.status || ''
+        });
+        if (this.orderNo) params.set('order_no', this.orderNo);
+        if (this.trash) params.set('trash', '1');
         const data = await api(`orders.list&${params.toString()}`, null, 'GET');
-        if (data.success) this.orders = data.data.orders || [];
-        else showGlobalMessage(data);
+        if (data.success) {
+          this.orders = data.data.orders || [];
+          this.totalMatched = Number(data.data.total || this.orders.length);
+          this.truncated = Boolean(data.data.truncated);
+        } else showGlobalMessage(data);
       },
       toggleOrderActions(order, event) {
         if (Number(this.openActionOrderId) === Number(order.id)) {
@@ -2165,8 +2661,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           return;
         }
         const rect = event.currentTarget.getBoundingClientRect();
-        const menuWidth = 126;
-        const menuHeight = 176;
+        const menuWidth = 146;
+        const menuHeight = this.trash ? 146 : 226;
         const gap = 8;
         const left = Math.min(Math.max(10, rect.right - menuWidth), window.innerWidth - menuWidth - 10);
         const opensUp = rect.bottom + menuHeight > window.innerHeight && rect.top > menuHeight;
@@ -2188,6 +2684,17 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       async clearCurrent(event) {
         const data = await runWithButton(event.currentTarget, () => api('activities.clear_current', {}), '取消中...');
+        showGlobalMessage(data);
+        if (data.success) this.load();
+      },
+      async toggleLock(activity, event) {
+        const nextLocked = Number(activity.is_locked) === 1 ? 0 : 1;
+        const actionLabel = nextLocked === 1 ? '锁定' : '解锁';
+        const confirmText = nextLocked === 1
+          ? `锁定「${activity.name}」后将：\n· 关闭接机开单入口\n· 不能取消当前、不能被其它活动切走\n\n确定锁定？`
+          : `解锁「${activity.name}」后将恢复开单与切换能力。\n\n确定解锁？`;
+        if (!window.confirm(confirmText)) return;
+        const data = await runWithButton(event.currentTarget, () => api('activities.set_lock', { activity_id: activity.id, locked: nextLocked }), actionLabel + '中...');
         showGlobalMessage(data);
         if (data.success) this.load();
       },
@@ -2214,6 +2721,59 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       openCancel(order) {
         this.closeOrderActions();
         this.cancelTarget = order;
+      },
+      openDelete(order) {
+        this.closeOrderActions();
+        this.deleteTarget = order;
+        this.deleteReason = '';
+      },
+      async submitDelete(event) {
+        const target = this.deleteTarget;
+        if (!target) return;
+        const data = await runWithButton(event.submitter, () => api('orders.delete', {
+          order_id: target.id,
+          reason: this.deleteReason || ''
+        }), '删除中...');
+        showGlobalMessage(data);
+        if (data.success) {
+          this.deleteTarget = null;
+          this.deleteReason = '';
+          this.loadOrders();
+        }
+      },
+      async restoreOrder(order, event) {
+        this.closeOrderActions();
+        const data = await runWithButton(event.currentTarget, () => api('orders.restore', { order_id: order.id }), '恢复中...');
+        showGlobalMessage(data);
+        if (data.success) this.loadOrders();
+      },
+      openPurge(order) {
+        this.closeOrderActions();
+        this.purgeTarget = order;
+        this.purgeConfirmNo = '';
+      },
+      async submitPurge(event) {
+        const target = this.purgeTarget;
+        if (!target) return;
+        this.purgeBusy = true;
+        try {
+          const data = await runWithButton(event.submitter, () => api('orders.purge', {
+            order_id: target.id,
+            order_no: this.purgeConfirmNo
+          }), '彻底删除中...');
+          showGlobalMessage(data);
+          if (data.success) {
+            this.purgeTarget = null;
+            this.purgeConfirmNo = '';
+            this.loadOrders();
+          }
+        } finally {
+          this.purgeBusy = false;
+        }
+      },
+      async toggleDeletions() {
+        this.showDeletions = !this.showDeletions;
+        if (this.showDeletions) await this.loadDeletions();
       },
       async submitCancel(event) {
         const data = await runWithButton(event.submitter, () => api('orders.cancel', formToPayload(event.currentTarget)), '取消中...');
@@ -2279,30 +2839,133 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         <div class="admin-layout">
           <aside class="admin-nav">
             <a class="admin-tab" :class="{active: tab === 'orders'}" :href="adminHref('orders')">活动与订单</a>
+            <a class="admin-tab" :class="{active: tab === 'stats'}" :href="adminHref('stats')">接单统计</a>
             <a class="admin-tab" :class="{active: tab === 'settings'}" :href="adminHref('settings')">活动设置</a>
             <a class="admin-tab" :class="{active: tab === 'shift'}" :href="adminHref('shift')">值班码</a>
             <a class="admin-tab" :class="{active: tab === 'technicians'}" :href="adminHref('technicians')">技术员</a>
           </aside>
           <section class="admin-main">
             <section v-if="tab === 'orders'" class="admin-panel active">
-              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><a v-if="selectedActivityId" class="button" :href="batchExportHref()">批量导出</a><button class="button" type="button" @click="load">刷新</button></div></div>
+              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><a v-if="selectedActivityId && !trash" class="button" :href="batchCsvHref()">导出 CSV</a><a v-if="selectedActivityId && !trash" class="button" :href="batchExportHref()">批量导出工单</a><button class="button" type="button" @click="load">刷新</button></div></div>
               <div class="admin-split">
                 <section class="admin-column">
                   <div class="subhead"><h2>活动</h2></div>
                   <article v-for="activity in activities" :key="activity.id" class="admin-row" :class="{ selected: Number(activity.id) === Number(selectedActivityId) }">
-                    <a class="admin-row-main" :href="adminOrdersHref(activity)"><strong>{{ activity.name }}</strong><span>{{ activity.activity_date }} · {{ Number(activity.order_count || 0) }} 单</span></a>
-                    <button class="button" :class="{ primary: Number(activity.is_current) !== 1, 'danger-button': Number(activity.is_current) === 1 }" type="button" @click="Number(activity.is_current) === 1 ? clearCurrent($event) : setCurrent(activity, $event)">{{ Number(activity.is_current) === 1 ? '取消当前' : '设为当前' }}</button>
+                    <a class="admin-row-main" :href="adminOrdersHref(activity)">
+                      <strong>{{ activity.name }}<span v-if="Number(activity.is_locked) === 1" class="lock-badge">🔒 已锁定</span></strong>
+                      <span>{{ activity.activity_date }} · {{ Number(activity.order_count || 0) }} 单</span>
+                    </a>
+                    <div class="admin-row-actions">
+                      <button class="button" :class="{ primary: Number(activity.is_current) !== 1, 'danger-button': Number(activity.is_current) === 1 }" type="button" :disabled="Number(activity.is_locked) === 1 && Number(activity.is_current) === 1" @click="Number(activity.is_current) === 1 ? clearCurrent($event) : setCurrent(activity, $event)">{{ Number(activity.is_current) === 1 ? '取消当前' : '设为当前' }}</button>
+                      <button class="button" :class="{ 'danger-button': Number(activity.is_locked) !== 1 }" type="button" @click="toggleLock(activity, $event)">{{ Number(activity.is_locked) === 1 ? '解锁' : '锁定' }}</button>
+                    </div>
                   </article>
                 </section>
                 <section class="admin-column wide">
-                  <div class="section-head"><h2>{{ selectedActivity ? selectedActivity.name : '订单' }}</h2><span class="muted">{{ selectedActivity ? selectedActivity.activity_date : '' }}</span></div>
-                  <form class="toolbar" @submit.prevent="submitOrderSearch"><input v-model="q" placeholder="订单号、姓名、手机号、设备、故障"><select v-model="status"><option value="">全部状态</option><option value="waiting_assignment">待技术员接机</option><option value="assigned">已分配</option><option value="repairing">维修中</option><option value="ready_for_pickup">待通知</option><option value="notified">待取机</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select><button class="button primary" type="submit">查询</button></form>
-                  <div class="admin-table">
-                    <div class="table-head"><span>编号</span><span>状态</span><span>机主</span><span>设备</span><span>技术员</span><span>操作</span></div>
-                    <article v-for="order in orders" :key="order.id" class="table-row"><strong>{{ order.order_no }}</strong><span class="status-pill">{{ statusLabel(order.status) }}</span><span>{{ ownerLine(order) }}</span><span>{{ deviceLine(order) }}</span><span>{{ order.technician_name || '未分配' }}</span><span class="table-actions"><span class="action-popover-wrap" @click.stop><button class="button action-trigger" type="button" aria-haspopup="menu" :aria-expanded="Number(openActionOrderId) === Number(order.id)" @click="toggleOrderActions(order, $event)">操作</button></span></span></article>
-                    <div v-if="!orders.length" class="empty">暂无订单</div>
+                  <div class="section-head">
+                    <h2>{{ selectedActivity ? selectedActivity.name : '订单' }}</h2>
+                    <span class="muted">{{ selectedActivity ? selectedActivity.activity_date : '' }}</span>
+                  </div>
+                  <form class="admin-search-bar" @submit.prevent="submitOrderSearch">
+                    <label class="admin-search-field order-no-field">
+                      <span>工单编号</span>
+                      <input v-model="orderNo" type="search" inputmode="numeric" placeholder="如 0077 / 77" autocomplete="off">
+                    </label>
+                    <label class="admin-search-field keyword-field">
+                      <span>关键词</span>
+                      <input v-model="q" type="search" placeholder="姓名、手机号、QQ、学号、宿舍、设备、故障、技术员">
+                    </label>
+                    <label class="admin-search-field status-field">
+                      <span>状态</span>
+                      <select v-model="status"><option value="">全部状态</option><option value="waiting_assignment">待技术员接机</option><option value="assigned">已分配</option><option value="repairing">维修中</option><option value="ready_for_pickup">待通知</option><option value="notified">待取机</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select>
+                    </label>
+                    <div class="admin-search-actions">
+                      <button class="button primary" type="submit">查询</button>
+                      <button class="button" type="button" @click="resetSearch">重置</button>
+                    </div>
+                  </form>
+                  <div class="admin-search-meta">
+                    <div class="admin-view-switch">
+                      <button class="button" :class="{ primary: !trash }" type="button" @click="switchTrash(false)">正常工单</button>
+                      <button class="button" :class="{ primary: trash }" type="button" @click="switchTrash(true)">回收站</button>
+                      <button class="button" type="button" @click="toggleDeletions">{{ showDeletions ? '收起删除记录' : '删除记录' }}</button>
+                    </div>
+                    <span class="muted">
+                      共 {{ totalMatched }} 单<template v-if="truncated">（仅显示前 {{ orders.length }} 单，请缩小范围）</template><template v-if="activeFilterSummary()"> · {{ activeFilterSummary() }}</template><template v-if="trash"> · 回收站</template>
+                    </span>
+                  </div>
+                  <div v-if="showDeletions" class="admin-deletions">
+                    <div class="table-head"><span>时间</span><span>动作</span><span>工单</span><span>机主</span><span>操作人</span><span>说明</span></div>
+                    <article v-for="row in deletionRecords" :key="row.id" class="table-row deletion-row">
+                      <span>{{ row.created_at }}</span>
+                      <span class="status-pill" :class="'deletion-' + row.action">{{ row.action === 'soft_delete' ? '移入回收站' : (row.action === 'restore' ? '恢复' : '彻底删除') }}</span>
+                      <strong>{{ row.order_no }}</strong>
+                      <span>{{ row.customer_name }} {{ row.customer_phone_mask }}</span>
+                      <span>{{ row.actor_name || '—' }}</span>
+                      <span class="deletion-note">{{ row.reason || row.device_summary || '—' }}<template v-if="Number(row.evidence_count)"> · 留证 {{ row.evidence_count }} 份</template></span>
+                    </article>
+                    <div v-if="!deletionRecords.length" class="empty">暂无删除记录</div>
+                  </div>
+                  <div class="admin-table admin-orders-table">
+                    <div class="table-head"><span>编号</span><span>状态</span><span>机主</span><span>设备</span><span>技术员</span><span>留证</span><span>操作</span></div>
+                    <article v-for="order in orders" :key="order.id" class="table-row">
+                      <strong>{{ order.order_no }}</strong>
+                      <span class="status-pill" :class="{ 'status-deleted': trash }">{{ trash ? '回收站' : statusLabel(order.status) }}</span>
+                      <span>{{ ownerLine(order) }}</span>
+                      <span>{{ deviceLine(order) }}</span>
+                      <span>{{ order.technician_name || '未分配' }}</span>
+                      <span class="evidence-total" :title="'留证总数'">{{ evidenceTotal(order) }}</span>
+                      <span class="table-actions"><span class="action-popover-wrap" @click.stop><button class="button action-trigger" type="button" aria-haspopup="menu" :aria-expanded="Number(openActionOrderId) === Number(order.id)" @click="toggleOrderActions(order, $event)">操作</button></span></span>
+                    </article>
+                    <div v-if="!orders.length" class="empty">{{ trash ? '回收站是空的' : (activeFilterSummary() ? '没有匹配的工单，试试放宽条件' : '暂无订单') }}</div>
                   </div>
                 </section>
+              </div>
+            </section>
+            <section v-if="tab === 'stats'" class="admin-panel active">
+              <div class="section-head">
+                <h1>接单统计</h1>
+                <div class="topbar-actions">
+                  <button class="button primary" type="button" :disabled="statsBusy" @click="loadStats">{{ statsBusy ? '统计中…' : '生成统计' }}</button>
+                  <button class="button" type="button" :disabled="!statsRows.length" @click="exportStatsCsv">导出 CSV</button>
+                </div>
+              </div>
+              <div class="stats-toolbar">
+                <label class="admin-search-field">
+                  <span>活动</span>
+                  <select v-model="selectedActivityId" @change="loadStats">
+                    <option v-for="activity in activities" :key="activity.id" :value="Number(activity.id)">{{ activity.name }}</option>
+                  </select>
+                </label>
+                <label class="admin-search-field">
+                  <span>起始日期（可选）</span>
+                  <input v-model="statsStart" type="date">
+                </label>
+                <label class="admin-search-field">
+                  <span>结束日期（可选）</span>
+                  <input v-model="statsEnd" type="date">
+                </label>
+                <div class="admin-search-actions">
+                  <button class="button" type="button" @click="clearStatsDates">清空日期</button>
+                </div>
+              </div>
+              <p class="stats-hint">
+                统计口径：<strong>已完成</strong>工单，按<strong>最后一次接手的技术员</strong>归属（转单后算新接手人）。
+                志愿时长 = 接单量 × 2 小时。
+                <template v-if="statsLoaded">当前：{{ statsSummary.technicians }} 位技术员 / {{ statsSummary.orders }} 单。</template>
+              </p>
+              <div class="admin-table">
+                <div class="table-head stats-head"><span>排名</span><span>ID</span><span>技术员</span><span>校区</span><span>手机号</span><span>接单量</span><span>志愿时长（h）</span></div>
+                <article v-for="row in statsRows" :key="row.id" class="table-row stats-row">
+                  <strong class="stats-rank">{{ row.rank }}</strong>
+                  <span class="muted">{{ row.id }}</span>
+                  <span>{{ row.nickname }}</span>
+                  <span>{{ row.campus || '—' }}</span>
+                  <span>{{ row.phone || '—' }}</span>
+                  <span class="num">{{ row.order_count }}</span>
+                  <span class="num">{{ row.hours }}</span>
+                </article>
+                <div v-if="!statsRows.length" class="empty">{{ statsBusy ? '统计中…' : '点击「生成统计」查看结果' }}</div>
               </div>
             </section>
             <section v-if="tab === 'settings'" class="admin-panel active"><div class="section-head"><h1>活动设置</h1></div><form class="form admin-form" @submit.prevent="createActivity"><div class="form-grid two"><label>活动名称<input name="name" required></label><label>活动日期<input type="date" name="activity_date" required></label><label>地点<input name="location"></label><label>备注<textarea name="notes" rows="2"></textarea></label></div><button class="button primary" type="submit">创建活动</button></form></section>
@@ -2316,7 +2979,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <div class="section-head"><h1>编辑订单 {{ editOrder.order_no }}</h1><button class="button" type="button" @click="editOrder = null">关闭</button></div>
             <form class="form intake-form" @submit.prevent="submitEdit">
               <input type="hidden" name="order_id" :value="editOrder.id">
-              <div class="form-strip"><label>录入位置<select name="position" :value="editOrder.station_no" required><option value="1">1号位</option><option value="4">4号位</option></select></label><label>维修编号<input type="text" :value="editOrder.order_no" readonly></label></div>
+              <div class="form-strip"><label>录入位置<select name="position" :value="editOrder.station_no" required><option value="1">1号位</option><option value="4">4号位</option></select></label><label>维修编号<input type="text" :value="editOrder.order_no" readonly></label><label>订单状态<select name="status" :value="editOrder.status"><option value="waiting_assignment">待技术员接机</option><option value="assigned">已分配</option><option value="repairing">维修中</option><option value="ready_for_pickup">待通知</option><option value="notified">待取机</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label></div>
+              <p class="warn-line compact-warn">手动修改订单状态会写入操作日志（order_status_corrected），用于纠正误操作。正常流程请走各工位按钮。</p>
               <div class="form-grid two">
                 <section class="form-section">
                   <h2>机主个人基本信息</h2>
@@ -2364,10 +3028,18 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         </div>
         <teleport to="body">
           <div v-if="currentActionOrder" class="floating-action-menu" :style="actionPopoverStyle" role="menu" @click.stop>
-            <button class="button" type="button" role="menuitem" @click="openDetail(currentActionOrder)">详情</button>
-            <button class="button" type="button" role="menuitem" @click="openEdit(currentActionOrder)">编辑</button>
-            <a class="button" role="menuitem" :href="orderExportHref(currentActionOrder)" @click="closeOrderActions">导出</a>
-            <button v-if="!['cancelled', 'completed'].includes(currentActionOrder.status)" class="button danger-button" type="button" role="menuitem" @click="openCancel(currentActionOrder)">取消</button>
+            <template v-if="!trash">
+              <button class="button" type="button" role="menuitem" @click="openDetail(currentActionOrder)">详情</button>
+              <button class="button" type="button" role="menuitem" @click="openEdit(currentActionOrder)">编辑</button>
+              <a class="button" role="menuitem" :href="orderExportHref(currentActionOrder)" @click="closeOrderActions">导出</a>
+              <button v-if="!['cancelled', 'completed'].includes(currentActionOrder.status)" class="button" type="button" role="menuitem" @click="openCancel(currentActionOrder)">取消订单</button>
+              <button class="button danger-button" type="button" role="menuitem" @click="openDelete(currentActionOrder)">删除工单</button>
+            </template>
+            <template v-else>
+              <button class="button" type="button" role="menuitem" @click="openDetail(currentActionOrder)">详情</button>
+              <button class="button primary" type="button" role="menuitem" @click="restoreOrder(currentActionOrder, $event)">恢复工单</button>
+              <button class="button danger-button" type="button" role="menuitem" @click="openPurge(currentActionOrder)">彻底删除</button>
+            </template>
           </div>
         </teleport>
         <div v-if="cancelTarget" class="modal" aria-hidden="false">
@@ -2378,6 +3050,34 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <input type="hidden" name="order_id" :value="cancelTarget.id">
               <label>取消原因<textarea name="reason" rows="3"></textarea></label>
               <div class="form-actions"><button class="button" type="button" @click="cancelTarget = null">返回</button><button class="button danger-button" type="submit">确认取消</button></div>
+            </form>
+          </section>
+        </div>
+        <div v-if="deleteTarget" class="modal" aria-hidden="false">
+          <div class="modal-backdrop" @click="deleteTarget = null"></div>
+          <section class="modal-panel">
+            <div class="section-head"><h1>删除工单 {{ deleteTarget.order_no }}</h1><button class="button" type="button" @click="deleteTarget = null">关闭</button></div>
+            <form class="form" @submit.prevent="submitDelete">
+              <p class="warn-line">删除后工单进入<strong>回收站</strong>：数据和留证文件都会保留，可随时恢复。只有确认是误录/测试单才继续。</p>
+              <div class="detail-grid compact-grid">
+                <div class="field-row"><span>机主</span><strong>{{ ownerLine(deleteTarget) }}</strong></div>
+                <div class="field-row"><span>设备</span><strong>{{ deviceLine(deleteTarget) }}</strong></div>
+                <div class="field-row"><span>当前状态</span><strong>{{ statusLabel(deleteTarget.status) }}</strong></div>
+                <div class="field-row"><span>留证数量</span><strong>{{ evidenceTotal(deleteTarget) }} 份</strong></div>
+              </div>
+              <label>删除原因（可选，会记入删除记录）<input v-model="deleteReason" type="text" maxlength="120" placeholder="如：测试单 / 重复录入"></label>
+              <div class="form-actions"><button class="button" type="button" @click="deleteTarget = null">返回</button><button class="button danger-button" type="submit">移入回收站</button></div>
+            </form>
+          </section>
+        </div>
+        <div v-if="purgeTarget" class="modal" aria-hidden="false">
+          <div class="modal-backdrop" @click="purgeTarget = null"></div>
+          <section class="modal-panel">
+            <div class="section-head"><h1>彻底删除 {{ purgeTarget.order_no }}</h1><button class="button" type="button" @click="purgeTarget = null">关闭</button></div>
+            <form class="form" @submit.prevent="submitPurge">
+              <p class="warn-line danger-line">此操作<strong>不可恢复</strong>：工单、维修记录、取机签字、短信记录和 {{ evidenceTotal(purgeTarget) }} 份留证文件都会被永久删除。</p>
+              <label>请输入工单编号 <code>{{ purgeTarget.order_no }}</code> 确认<input v-model="purgeConfirmNo" type="text" autocomplete="off" :placeholder="purgeTarget.order_no"></label>
+              <div class="form-actions"><button class="button" type="button" @click="purgeTarget = null">返回</button><button class="button danger-button" type="submit" :disabled="purgeConfirmNo !== purgeTarget.order_no">永久删除</button></div>
             </form>
           </section>
         </div>
