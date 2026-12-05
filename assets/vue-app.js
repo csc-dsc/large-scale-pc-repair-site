@@ -857,12 +857,12 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         // 拍到文件立即进缓存，再回填表单状态；退出也不丢
         this.scheduleDraftSave();
       },
-      pickFromAlbum(key) {
-        this.albumKey = key;
-        const el = this.$refs.albumFallbackInput;
+      openShotAlbum(idx) {
+        this.albumKey = this.intakeShotKeys[idx];
+        const el = this.$refs.shotAlbumInput;
         if (el) { el.value = ''; el.click(); }
       },
-      onAlbumFallback(event) {
+      onShotPicked(event) {
         const key = this.albumKey;
         this.albumKey = '';
         if (key) this.onIntakeShot(key, event);
@@ -1081,12 +1081,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <div class="intake-shot-grid">
                 <label v-for="(label, idx) in intakeShotLabels" :key="label" class="intake-shot">
                   <span>{{ label }}</span>
-                  <input type="file" accept="image/*" capture="environment" :ref="'shot_' + intakeShotKeys[idx]" @change="onIntakeShot(intakeShotKeys[idx], $event)">
-                  <button type="button" class="shot-album-btn" @click="pickFromAlbum(intakeShotKeys[idx])">相册选</button>
+                  <button type="button" class="shot-album-btn" :disabled="evidenceBusy" @click="openShotAlbum(idx)">相册</button>
                   <em :class="intakeShots[intakeShotKeys[idx]] ? 'shot-ok' : 'shot-missing'">{{ intakeShots[intakeShotKeys[idx]] ? (draftRestoredKeys.includes(intakeShotKeys[idx]) ? '已恢复' : '已上传') : '待上传' }}</em>
                 </label>
               </div>
-              <input type="file" accept="image/*" ref="albumFallbackInput" class="shot-album-input" @change="onAlbumFallback($event)">
+              <input type="file" accept="image/*" ref="shotAlbumInput" class="shot-album-input" @change="onShotPicked($event)">
             </section>
             <label>备注<textarea name="notes" rows="2" maxlength="200" placeholder="其他需要说明的情况..."></textarea></label>
             <p class="evidence-clause">维修流程提示：本机维修过程将拍照留存，取机时可向工作人员索取查看。</p>

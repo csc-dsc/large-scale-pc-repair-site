@@ -2291,7 +2291,13 @@ button.admin-row-main.is-pressing {
   cursor: pointer;
   -webkit-tap-highlight-color: rgba(23, 107, 135, .15);
 }
-.shot-album-input { display: none; }
+.shot-album-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
 .draft-fab-env {
   padding: 3px 8px;
   border-radius: 999px;
