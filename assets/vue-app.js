@@ -969,6 +969,14 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         this.draftSavedAt = Number(draft.savedAt || 0);
         if (showTip) showGlobalMessage({ success: true, message: '已恢复上次未提交的草稿' });
       },
+      async clearDraftConfirm() {
+        if (!this.draftAvailable) {
+          showGlobalMessage({ success: true, message: '当前没有草稿' });
+          return;
+        }
+        if (!window.confirm('确认清空草稿和缓存图片？清空后需要重新填写。')) return;
+        await this.clearDraft(true);
+      },
       async clearDraft(showTip = true) {
         clearTimeout(this._draftTimer);
         this.draftTouched = false;
@@ -976,7 +984,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         this.draftAvailable = false;
         this.draftSavedAt = 0;
         this.draftRestoredKeys = [];
-        if (showTip) showGlobalMessage({ success: true, message: '草稿已清除' });
+        if (showTip) showGlobalMessage({ success: true, message: '草稿与缓存图片已清空' });
       },
       async resetForm() {
         await this.clearDraft(false);
@@ -1095,12 +1103,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <p class="evidence-result">{{ evidenceResult }}</p>
         </section>
         <CurrentOrdersPanel ref="currentOrders"></CurrentOrdersPanel>
-        <div class="draft-fab" :class="{ 'has-draft': draftAvailable }">
-          <button v-if="draftAvailable" type="button" class="draft-fab-mini" :disabled="draftSaving" @click="restoreDraft(true)">恢复草稿</button>
-          <button v-if="draftAvailable" type="button" class="draft-fab-mini" :disabled="draftSaving" @click="clearDraft(true)">清空草稿</button>
-          <span class="draft-fab-env" :title="envLabel">环境 {{ envLabel }}</span>
+        <span class="env-badge">环境 {{ envLabel }}</span>
+        <div class="draft-fab">
+          <button type="button" class="draft-fab-clear" :disabled="draftSaving" @click="clearDraftConfirm">清空</button>
           <button type="button" class="draft-fab-main" :disabled="draftSaving" :title="draftSavedText" @click="saveDraft(true)">
-            <span class="draft-fab-text">{{ draftSaving ? '保存中' : '存草稿' }}</span>
+            <span class="draft-fab-text">{{ draftSaving ? '保存中' : '暂存' }}</span>
           </button>
         </div>
       </main>
