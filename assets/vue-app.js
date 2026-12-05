@@ -697,7 +697,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         if (!event.currentTarget.reportValidity()) return;
         if (!this.intakeShotsReady()) {
-          showGlobalMessage({ success: false, message: '请先拍齐接机 5 张留证：' + this.intakeShotsMissing().join('、') });
+          showGlobalMessage({ success: false, message: '请先上传接机 5 张留证：' + this.intakeShotsMissing().join('、') });
           return;
         }
         const payload = formToPayload(event.currentTarget);
@@ -866,12 +866,12 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             </section>
             <section class="form-section intake-evidence-required">
               <h2>接机强制留证（恰好 5 张，不多不少）</h2>
-              <p class="muted">1/4 号位接机必须且仅拍摄：A/B/C/D 四个面 + 开机正常画面共 5 张，用于记录接机初始状态。未拍齐无法提交订单。</p>
+              <p class="muted">1/4 号位接机必须且仅上传：A/B/C/D 四个面 + 开机正常画面共 5 张，用于记录接机初始状态。未上传齐无法提交订单。</p>
               <div class="intake-shot-grid">
                 <label v-for="(label, idx) in intakeShotLabels" :key="label" class="intake-shot">
                   <span>{{ label }}</span>
-                  <input type="file" accept="image/*" capture="environment" :ref="'shot_' + intakeShotKeys[idx]" @change="onIntakeShot(intakeShotKeys[idx], $event)">
-                  <em :class="intakeShots[intakeShotKeys[idx]] ? 'shot-ok' : 'shot-missing'">{{ intakeShots[intakeShotKeys[idx]] ? '已拍摄' : '待拍摄' }}</em>
+                  <input type="file" accept="image/*" :ref="'shot_' + intakeShotKeys[idx]" @change="onIntakeShot(intakeShotKeys[idx], $event)">
+                  <em :class="intakeShots[intakeShotKeys[idx]] ? 'shot-ok' : 'shot-missing'">{{ intakeShots[intakeShotKeys[idx]] ? '已上传' : '待上传' }}</em>
                 </label>
               </div>
             </section>
@@ -1263,7 +1263,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <div class="section-head"><h1>派单留证 · {{ evidenceOrder.order_no }}</h1><button class="button" type="button" @click="evidenceOrder = null">关闭</button></div>
             <p class="notice danger">⚠ 若发现外观明显损坏，请务必拍下损坏部位留存！这是后续责任判定的关键证据。</p>
             <p class="muted">每次上传图片少于 5 张（最多 4 张）；建议拍摄 A/B/C/D 四个面（可分多次上传）；发现外观问题请重点拍摄损坏处，需要时一并拍开机画面。仅图片。</p>
-            <input ref="evidenceModalInput" type="file" accept="image/*" capture="environment" multiple @change="evidenceInputFiles = $event.target.files">
+            <input ref="evidenceModalInput" type="file" accept="image/*" multiple @change="evidenceInputFiles = $event.target.files">
             <div class="form-actions"><button class="button primary" type="button" :disabled="evidenceBusy || !evidenceInputFiles || !evidenceInputFiles.length" @click="submitEvidence">{{ evidenceBusy ? '上传中...' : '上传派单留证' }}</button></div>
             <p v-if="evidenceResult" class="evidence-result">{{ evidenceResult }}</p>
           </section>
@@ -1537,7 +1537,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                 <strong>交机确认：请提醒机主确认责任归属</strong>
               <p class="notice danger">⚠ 机主取机签字前，请当面说明：机器离柜后产生的损坏由机主自行负责，确认无误再签字。</p>
               <strong>取机留证拍照（非强制补充证据）</strong>
-                <input ref="pickupEvidenceInput" type="file" accept="image/*" capture="environment" multiple @change="pickupEvidenceFiles = $event.target.files">
+                <input ref="pickupEvidenceInput" type="file" accept="image/*" multiple @change="pickupEvidenceFiles = $event.target.files">
                 <button class="button" type="button" :disabled="pickupEvidenceBusy || !pickupEvidenceFiles || !pickupEvidenceFiles.length" @click="uploadPickupEvidence">{{ pickupEvidenceBusy ? '上传中...' : '上传取机留证' }}</button>
                 <p v-if="pickupEvidenceResult" class="evidence-result">{{ pickupEvidenceResult }}</p>
               </div>
@@ -1552,7 +1552,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <div class="section-head"><h1>收机留证 · {{ evidenceOrder.order_no }}</h1><button class="button" type="button" @click="evidenceOrder = null">关闭</button></div>
             <p class="notice danger">⚠ 请先给机主发送短信通知，再检查整机有无划痕损伤；发现明显损伤务必拍照留存，避免纠纷。</p>
             <p class="muted">收机留证：拍摄当前机器状态，仅图片（单次最多 4 张）。</p>
-            <input ref="evidenceModalInput" type="file" accept="image/*" capture="environment" multiple @change="evidenceInputFiles = $event.target.files">
+            <input ref="evidenceModalInput" type="file" accept="image/*" multiple @change="evidenceInputFiles = $event.target.files">
             <div class="form-actions"><button class="button primary" type="button" :disabled="evidenceBusy || !evidenceInputFiles || !evidenceInputFiles.length" @click="submitEvidence">{{ evidenceBusy ? '上传中...' : '上传收机留证' }}</button></div>
             <p v-if="evidenceResult" class="evidence-result">{{ evidenceResult }}</p>
           </section>
@@ -2109,7 +2109,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                 <h2>开工前留证</h2>
                 <p class="notice danger">⚠ 发现明显外观问题（划痕、磕碰、屏幕破损等），请务必先拍照留证再开始维修！</p>
                 <p class="muted">建议拍摄接手时整机状态，作为补充证据（非强制）。</p>
-                <input ref="techPreInput" type="file" accept="image/*" capture="environment" multiple @change="techPreFiles = $event.target.files">
+                <input ref="techPreInput" type="file" accept="image/*" multiple @change="techPreFiles = $event.target.files">
                 <div class="form-actions"><button class="button" type="button" :disabled="evidenceBusy || !techPreFiles || !techPreFiles.length" @click="uploadTechPreEvidence">{{ evidenceBusy ? '上传中...' : '上传开工前留证' }}</button></div>
                 <p v-if="techPreResult" class="evidence-result">{{ techPreResult }}</p>
               </section>
@@ -2129,8 +2129,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <strong>维修完成留证（图片最多 5 张 + 视频 1 份，非强制）</strong>
                     <p class="muted">建议维修完成后拍摄整机状态（图片≤5张）；也可录制 1 份短视频（≤300MB）说明修复情况。仅此节点支持视频。</p>
                     <div class="evidence-inputs">
-                      <input ref="techDoneImgInput" type="file" accept="image/*" capture="environment" multiple @change="techDoneImgs = $event.target.files">
-                      <input ref="techDoneVidInput" type="file" accept="video/*" capture="environment" @change="techDoneVid = $event.target.files[0]">
+                      <input ref="techDoneImgInput" type="file" accept="image/*" multiple @change="techDoneImgs = $event.target.files">
+                      <input ref="techDoneVidInput" type="file" accept="video/*" @change="techDoneVid = $event.target.files[0]">
                     </div>
                     <p v-if="techDoneImgs && techDoneImgs.length" class="muted">已选图片 {{ techDoneImgs.length }} 张<template v-if="techDoneVid"> + 视频 1 份</template></p>
                     <p v-else-if="techDoneVid" class="muted">已选视频 1 份</p>
