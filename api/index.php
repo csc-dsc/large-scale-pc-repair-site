@@ -5,6 +5,7 @@ require_once __DIR__ . '/../app/bootstrap.php';
 require_once __DIR__ . '/../app/wechat.php';
 require_once __DIR__ . '/../app/fy_passkeys.php';
 require_once __DIR__ . '/../app/domain.php';
+require_once __DIR__ . '/../app/fyauth_oidc.php';   // P3 统一身份认证（飞扬账号登录）
 
 fdx_start_session();
 
@@ -28,6 +29,8 @@ $route = $_GET['route'] ?? $_POST['route'] ?? '';
 try {
     match ($route) {
         'auth.me' => fdx_route_auth_me(),
+        'auth.fy_start' => fdx_route_auth_fy_start(),
+        'auth.fy_callback' => fdx_route_auth_fy_callback(),
         'staff.login' => fdx_route_staff_login(),
         'staff.shift_login' => fdx_route_staff_shift_login(),
         'staff.logout' => fdx_route_staff_logout(),
