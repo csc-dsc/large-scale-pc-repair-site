@@ -481,34 +481,91 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
 
   const Topbar = {
     props: ['label', 'home'],
+    data() {
+      return { theme: document.documentElement.getAttribute('data-theme') || 'dark' };
+    },
+    methods: {
+      // 动效参考 account（IdP）：View Transitions 圆形揭幕，从按钮位置扩散；
+      // prefers-reduced-motion 或不支持时直接切换
+      toggleTheme(e) {
+        const next = this.theme === 'dark' ? 'light' : 'dark';
+        const apply = () => {
+          document.documentElement.setAttribute('data-theme', next);
+          this.theme = next;
+          try { localStorage.setItem('fy-theme', next); } catch (err) {}
+        };
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced || !document.startViewTransition) { apply(); return; }
+        const html = document.documentElement;
+        const btn = e && e.currentTarget ? e.currentTarget : null;
+        const box = btn ? btn.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+        const x = (e && e.clientX) || box.left + box.width / 2;
+        const y = (e && e.clientY) || box.top + box.height / 2;
+        const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+        html.classList.add('ef-theming');
+        const t = document.startViewTransition(apply);
+        t.ready.then(function () {
+          html.animate(
+            { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)'] },
+            { duration: Math.max(240, Math.min(600, r / 3)), easing: 'cubic-bezier(.2, .85, .25, 1)', pseudoElement: '::view-transition-new(root)' }
+          );
+        }).catch(function () {});
+        t.finished.finally(function () { html.classList.remove('ef-theming'); });
+      }
+    },
     template: `
       <header class="topbar">
         <a :href="home || '#/'">飞扬大修</a>
         <span>{{ label }}</span>
+        <button type="button" class="theme-btn" :title="theme === 'dark' ? '切换浅色' : '切换深色'" @click="toggleTheme($event)">{{ theme === 'dark' ? 'DARK' : 'LIGHT' }}</button>
       </header>
     `
   };
 
   const HomePage = {
+    components: { Topbar },
     computed: {
       techEntryHref() {
         return wechatStartHref();
       }
     },
     template: `
-      <main class="shell">
+      <Topbar label="大修作战面板" home="#/"></Topbar>
+      <main class="shell home">
         <section class="hero">
-          <p class="eyebrow">飞扬俱乐部</p>
+          <p class="eyebrow">// FEIYANG · 大修作战面板</p>
           <h1>飞扬大修</h1>
-          <div class="actions">
-            <a class="button primary" :href="techEntryHref">技术员入口</a>
-            <a class="button" href="#/query">机主查询</a>
-            <a class="button" href="#/login">现场值班登录</a>
-            <a class="button" href="#/admin-login">管理后台</a>
+          <div class="hero-en">MAINTENANCE OPS</div>
+          <p class="lead">设备维修活动的一体化现场系统——技术员接单维修、值班位现场流转、管理员全程调度。</p>
+          <div class="entry-grid">
+            <a class="entry-card entry-primary" :href="techEntryHref">
+              <span class="entry-no">NO.01</span>
+              <span class="entry-label">技术员入口</span>
+              <span class="entry-desc">飞扬账号统一登录 · 维修单接单与维修</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a class="entry-card" href="#/query">
+              <span class="entry-no">NO.02</span>
+              <span class="entry-label">机主查询</span>
+              <span class="entry-desc">凭手机号查询维修进度</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a class="entry-card" href="#/login">
+              <span class="entry-no">NO.03</span>
+              <span class="entry-label">现场值班登录</span>
+              <span class="entry-desc">值班码上岗 · 码即岗位授权</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a class="entry-card" href="#/admin-login">
+              <span class="entry-no">NO.04</span>
+              <span class="entry-label">管理后台</span>
+              <span class="entry-desc">活动 / 派单 / 名册管理</span>
+              <span class="entry-arrow">→</span>
+            </a>
           </div>
-          <p class="lead">技术员和小干事可以按需下载云上飞扬 APP：</p>
-          <p class="app-download-url"><a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">https://foc.feiyang.ac.cn/</a></p>
+          <p class="app-note">技术员和小干事可以按需下载云上飞扬 APP：<a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">https://foc.feiyang.ac.cn/</a></p>
         </section>
+        <footer class="home-footer">// SCU FEIYANG CLUB · MAINTENANCE SYSTEM</footer>
       </main>
     `
   };
@@ -2234,10 +2291,15 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       <main class="shell compact">
         <Topbar label="技术员工作台" home="#/"></Topbar>
         <p v-if="technician" class="notice danger tech-new-order-notice" :class="{ 'new-order-flash': newOrderFlash }">⚠ 发现明显外观问题请先拍照留证再开始维修！</p>
-        <div v-if="error" class="notice danger">登录状态异常，请重新登录。</div>
+        <div v-if="error" class="notice danger">登录失败：{{ error }}。请重新登录。</div>
         <section v-if="!technician" class="card">
           <h1>技术员登录</h1>
-          <form class="form" @submit.prevent="loginWithPassword"><label>手机号或邮箱<input name="account" autocomplete="username" required></label><label>统一口令<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary" type="submit">登录</button></form>
+          <a class="button primary fy-login-btn" href="api/index.php?route=auth.fy_start"><span class="fy-login-icon">◉</span> 飞扬账号登录</a>
+          <p class="fy-login-hint">通行密钥 / 扫码 / 邮箱 / 手机号 · 未注册自动创建账号</p>
+          <details class="fy-alt">
+            <summary>其他方式 · 手机号 + 统一口令</summary>
+            <form class="form" @submit.prevent="loginWithPassword"><label>手机号或邮箱<input name="account" autocomplete="username" required></label><label>统一口令<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary" type="submit">登录</button></form>
+          </details>
         </section>
         <section v-else class="card">
           <h1>{{ technician.display_name }} 的维修单</h1>
