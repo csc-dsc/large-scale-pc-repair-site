@@ -2632,3 +2632,57 @@ button.admin-row-main.is-pressing {
     padding-top: 48px;
   }
 }
+
+/* 顶栏品牌位 logo（2026-12-11 生产并轨：文字换飞扬展翅标） */
+.topbar-logo {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+
+.topbar-logo img {
+  width: auto;
+  height: 30px;
+  max-width: 120px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.brand-logo {
+  width: auto;
+  height: 30px;
+  max-width: 120px;
+  object-fit: contain;
+  border-radius: 6px;
+  display: inline-block;
+}
+
+/* 机主提交页（#/owner）三步卡片 */
+.owner-card .eyebrow {
+  color: var(--brand);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: .08em;
+  margin: 0 0 6px;
+}
+
+.owner-order-no {
+  font-family: var(--mono);
+  font-size: 1.3em;
+  color: var(--brand);
+}
+
+.owner-token {
+  display: block;
+  max-width: 100%;
+  word-break: break-all;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.7;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--tint-info);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  user-select: all;
+}
