@@ -1,11 +1,19 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('fy-theme'); } catch (e) {}
+      if (!t) { t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>飞扬大修</title>
   <link rel="stylesheet" href="assets/notyf.min.css">
-  <link rel="stylesheet" href="assets/app.css?v=20261205f">
+  <link rel="stylesheet" href="assets/app.css?v=20261211e">
 </head>
 <body>
   <div id="vueApp"></div>
@@ -17,6 +25,6 @@
   <script src="assets/qr.js"></script>
   <script src="assets/workflow.js"></script>
   <script src="assets/jsqr.min.js?v=20261115d"></script>
-  <script src="assets/vue-app.js?v=20261205f"></script>
+  <script src="assets/vue-app.js?v=20261211e"></script>
 </body>
 </html>
