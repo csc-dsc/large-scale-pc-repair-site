@@ -59,7 +59,7 @@ function fdx_start_session(): void
         'domain' => '',
         'secure' => $secure,
         'httponly' => true,
-        'samesite' => 'Lax',
+        'samesite' => 'None',
     ]);
     session_start();
 }
@@ -72,7 +72,7 @@ function fdx_cookie_options(int $expires = 0): array
         'domain' => '',
         'secure' => (bool) fdx_config('security.cookie_secure', true),
         'httponly' => true,
-        'samesite' => 'Lax',
+        'samesite' => 'None',
     ];
 }
 
@@ -309,6 +309,45 @@ function fdx_restore_technician_session_from_cookie(): ?array
     return $_SESSION['technician'];
 }
 
+/**
+ * 2026-12-14 新增：当前操作者的主站账号 uid。
+ * 扫码登录把它写进 session（staff.fy_uid / technician.uid）；账号口令和值班码登录没有主站身份，返回 null。
+ * 技术员 session 里只有 technicians.id 时，按 source_user_id 反查一次并缓存进 session。
+ */
+function fdx_actor_uid(): ?int
+{
+    $staff = $_SESSION['staff'] ?? null;
+    if (is_array($staff) && (int) ($staff['fy_uid'] ?? 0) > 0) {
+        return (int) $staff['fy_uid'];
+    }
+
+    $technician = $_SESSION['technician'] ?? null;
+    if (is_array($technician)) {
+        if ((int) ($technician['uid'] ?? 0) > 0) {
+            return (int) $technician['uid'];
+        }
+        $technicianId = (int) ($technician['id'] ?? 0);
+        if ($technicianId > 0) {
+            try {
+                $stmt = fdx_db()->prepare(
+                    "SELECT source_user_id FROM fdx_technicians
+                     WHERE id = :id AND source_table = 'fy_users' LIMIT 1"
+                );
+                $stmt->execute([':id' => $technicianId]);
+                $uid = (int) $stmt->fetchColumn();
+                if ($uid > 0) {
+                    $_SESSION['technician']['uid'] = $uid;
+                    return $uid;
+                }
+            } catch (Throwable $e) {
+                error_log('[actor_uid] technician lookup failed');
+            }
+        }
+    }
+
+    return null;
+}
+
 function fdx_db(): PDO
 {
     static $pdo = null;
@@ -368,6 +407,43 @@ function fdx_current_staff(): ?array
     return $_SESSION['staff'] ?? null;
 }
 
+/**
+ * 同一个人既在 fdx_staff_users 里（角色 admin 等）、又在 fdx_technicians 名册里时，
+ * 按 fdx_staff_identity 的多行映射（同一 staff_id 可同时挂主站 admin uid 与技术员 uid）
+ * 找到他的技术员记录。查不到返回 null。
+ *
+ * 2026-12-14：这条链路是为了让「管理员本人就是技术员」的人用自己的工号接单、开工、完工，
+ * 而不是被降级成只读预览。身份来自会话里的 staff.id，不信任前端传入。
+ */
+function fdx_technician_for_staff(int $staffId): ?array
+{
+    static $cache = [];
+    if ($staffId <= 0) {
+        return null;
+    }
+    if (array_key_exists($staffId, $cache)) {
+        return $cache[$staffId];
+    }
+
+    $stmt = fdx_db()->prepare("
+        SELECT t.*
+        FROM fdx_staff_identity i
+        INNER JOIN fdx_technicians t
+            ON t.source_table = 'fy_users' AND t.source_user_id = i.user_uid
+        WHERE i.staff_id = :sid
+          AND t.status = 'active'
+        ORDER BY t.id ASC
+        LIMIT 1
+    ");
+    $stmt->execute([':sid' => $staffId]);
+    $technician = $stmt->fetch();
+    if (!is_array($technician)) {
+        $technician = null;
+    }
+
+    return $cache[$staffId] = $technician;
+}
+
 function fdx_current_technician(): ?array
 {
     fdx_start_session();
@@ -377,7 +453,19 @@ function fdx_current_technician(): ?array
         return $technician;
     }
 
-    return fdx_restore_technician_session_from_cookie();
+    $restored = fdx_restore_technician_session_from_cookie();
+    if (is_array($restored)) {
+        return $restored;
+    }
+
+    // 管理员本人就是技术员：staff 会话是 admin 时桥接到他名册里的技术员身份。
+    // 只在内存里返回，不落 session —— 否则管理员退出登录后技术员身份会残留在会话里。
+    $staff = $_SESSION['staff'] ?? null;
+    if (is_array($staff) && ($staff['role'] ?? '') === 'admin') {
+        return fdx_technician_for_staff((int) ($staff['id'] ?? 0));
+    }
+
+    return null;
 }
 
 function fdx_require_staff(array $roles = []): array
@@ -385,6 +473,18 @@ function fdx_require_staff(array $roles = []): array
     $staff = fdx_current_staff();
     if (!$staff) {
         fdx_json(false, null, '请先登录', 401);
+    }
+
+    // 干事共用账号（duty）走的是「扫码 uid + 当日值班码」双因子：
+    // 值班码一过失效时刻，会话立刻作废，不做降级只读。
+    // 理由：只读态仍然看得到全量客户数据；而给每条写路由再加一套降级判断，
+    // 漏一处就等于把写权限放开了。这里一个卡点收口，比散在几十个路由里可靠。
+    if (is_array($staff['duty_gate'] ?? null)) {
+        $gateExpiresAt = (int) ($staff['duty_gate']['expires_at'] ?? 0);
+        if ($gateExpiresAt > 0 && time() >= $gateExpiresAt) {
+            unset($_SESSION['staff']);
+            fdx_json(false, ['duty_expired' => true], '值班码已失效，请重新扫码并验证今日值班码', 401);
+        }
     }
 
     if ($roles && !in_array($staff['role'] ?? '', $roles, true)) {
