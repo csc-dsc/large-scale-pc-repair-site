@@ -2686,3 +2686,39 @@ button.admin-row-main.is-pressing {
   color: var(--ink);
   user-select: all;
 }
+
+/* ── [2026-12-14] 顶栏图标压字修复 ──
+   病根：.role-switch 的 margin-left:auto 会吃掉顶栏全部剩余空间，<span> 标签紧贴 logo 的布局边缘；
+   而 .topbar-logo 的 translate(14px,8px) 只是视觉位移、不占位，于是图标直接盖住标签首字 14px。
+   另一种形态：没有 role-switch 时 theme-btn 绝对定位 right:44px/top(50%+10px)，
+   压在右对齐标签的末字上（6 字标签约 52px）。
+   做法：顶栏补 gap、位移量收进间距内、theme-btn 一律回到流内并靠右。
+   回滚：删除本块即可回到 20261211f 的写法。 */
+.topbar {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.topbar .topbar-logo {
+  transform: translate(4px, 3px);
+  margin-right: 4px;
+}
+.topbar .theme-btn {
+  position: static;
+  transform: none;
+  right: auto;
+  top: auto;
+  margin-left: auto;
+}
+.topbar .role-switch {
+  margin-left: auto;
+  margin-right: 0;
+}
+.topbar .role-switch ~ .theme-btn {
+  margin-left: 8px;
+}
+@media (max-width: 560px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
