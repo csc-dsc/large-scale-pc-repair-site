@@ -475,19 +475,25 @@ function fdx_require_staff(array $roles = []): array
         fdx_json(false, null, '请先登录', 401);
     }
 
-    // 干事共用账号（duty）走的是「扫码 uid + 当日值班码」双因子：
-    // 值班码一过失效时刻，会话立刻作废，不做降级只读。
-    // 理由：只读态仍然看得到全量客户数据；而给每条写路由再加一套降级判断，
-    // 漏一处就等于把写权限放开了。这里一个卡点收口，比散在几十个路由里可靠。
-    if (is_array($staff['duty_gate'] ?? null)) {
-        $gateExpiresAt = (int) ($staff['duty_gate']['expires_at'] ?? 0);
+    $role = (string) ($staff['role'] ?? '');
+
+    // 值班码门禁（2026-12-15 收紧）：除管理员外，任何干事会话都必须带当班值班码，
+    // 码一失效会话立刻作废，不做降级只读。
+    // 目的：每场大修活动发的码不同，没参加这场的人即使有干事账号也进不了写操作，
+    // 挡在「改别人的工单」之前。只读态仍然看得到全量客户数据，所以这里必须硬拒。
+    if ($role !== 'admin') {
+        $gate = $staff['duty_gate'] ?? null;
+        if (!is_array($gate)) {
+            fdx_json(false, ['need_duty_code' => true], '请先验证本场活动值班码', 428);
+        }
+        $gateExpiresAt = (int) ($gate['expires_at'] ?? 0);
         if ($gateExpiresAt > 0 && time() >= $gateExpiresAt) {
             unset($_SESSION['staff']);
-            fdx_json(false, ['duty_expired' => true], '值班码已失效，请重新扫码并验证今日值班码', 401);
+            fdx_json(false, ['duty_expired' => true], '值班码已失效，请重新验证本场活动值班码', 401);
         }
     }
 
-    if ($roles && !in_array($staff['role'] ?? '', $roles, true)) {
+    if ($roles && !in_array($role, $roles, true)) {
         fdx_json(false, null, '没有权限执行该操作', 403);
     }
 
