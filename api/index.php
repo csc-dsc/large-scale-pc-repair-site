@@ -17,12 +17,12 @@ const FDX_EVIDENCE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const FDX_EVIDENCE_MAX_VIDEO_BYTES = 320 * 1024 * 1024;
 
 const FDX_EVIDENCE_NODES = [
-    'intake' => ['roles' => ['admin', 'duty', 'intake'], 'technician' => false, 'statuses' => null, 'label' => '接机留证'],
-    'dispatch' => ['roles' => ['admin', 'duty', 'dispatcher'], 'technician' => false, 'statuses' => ['waiting_assignment', 'assigned', 'repairing'], 'label' => '派单留证'],
+    'intake' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => null, 'label' => '接机留证'],
+    'dispatch' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => ['waiting_assignment', 'assigned', 'repairing'], 'label' => '派单留证'],
     'pre_repair' => ['roles' => [], 'technician' => true, 'statuses' => ['assigned', 'repairing'], 'label' => '开工前留证'],
     'post_repair' => ['roles' => [], 'technician' => true, 'statuses' => ['repairing'], 'label' => '维修完成留证'],
-    'receive' => ['roles' => ['admin', 'duty', 'service'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '收机留证'],
-    'return' => ['roles' => ['admin', 'duty', 'service'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '取机留证'],
+    'receive' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '收机留证'],
+    'return' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '取机留证'],
 ];
 
 $route = $_GET['route'] ?? $_POST['route'] ?? '';
@@ -835,7 +835,7 @@ function fdx_route_technician_orders(): never
 
 function fdx_route_activities_list(): never
 {
-    fdx_require_staff(['admin', 'duty', 'intake', 'dispatcher', 'service']);
+    fdx_require_staff();
     $stmt = fdx_db()->query("
         SELECT a.*,
                COUNT(o.id) AS order_count,
@@ -877,7 +877,7 @@ function fdx_route_activity_current(): never
 function fdx_route_activities_create(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
     $input = fdx_input();
     $name = trim((string) ($input['name'] ?? ''));
     $activityDate = trim((string) ($input['activity_date'] ?? ''));
@@ -902,7 +902,7 @@ function fdx_route_activities_create(): never
 function fdx_route_activities_set_current(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
     $input = fdx_input();
     $activityId = (int) ($input['activity_id'] ?? 0);
     if ($activityId <= 0) {
@@ -938,7 +938,7 @@ function fdx_route_activities_set_current(): never
 function fdx_route_activities_clear_current(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
 
     $locked = fdx_locked_activity(fdx_db());
     if ($locked !== null) {
@@ -956,7 +956,7 @@ function fdx_route_activities_clear_current(): never
 function fdx_route_activities_set_lock(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
     $input = fdx_input();
     $activityId = (int) ($input['activity_id'] ?? 0);
     $locked = fdx_json_bool(fdx_input_value($input, 'locked', 'is_locked'));
@@ -979,7 +979,7 @@ function fdx_route_activities_set_lock(): never
 
 function fdx_route_shift_codes_list(): never
 {
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
     $stmt = fdx_db()->query("
         SELECT sc.id, sc.label, sc.role, sc.code_plain, sc.status, sc.expires_at,
                sc.use_count, sc.last_used_at, sc.created_at,
@@ -995,7 +995,7 @@ function fdx_route_shift_codes_list(): never
 function fdx_route_shift_codes_create(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $label = trim((string) ($input['label'] ?? ''));
     $code = trim((string) ($input['code'] ?? ''));
@@ -1029,10 +1029,10 @@ function fdx_route_shift_codes_create(): never
 
         $stmt = $pdo->prepare("
             INSERT INTO fdx_shift_codes (label, role, code_hash, code_plain, activity_id, expires_at, status, created_by)
-            VALUES (:label, 'viewer', :code_hash, :code_plain, :activity_id, :expires_at, 'active', :created_by)
+            VALUES (:label, 'staff', :code_hash, :code_plain, :activity_id, :expires_at, 'active', :created_by)
             ON DUPLICATE KEY UPDATE
                 label = VALUES(label),
-                role = 'viewer',
+                role = 'staff',
                 code_plain = VALUES(code_plain),
                 activity_id = VALUES(activity_id),
                 expires_at = VALUES(expires_at),
@@ -1072,7 +1072,7 @@ function fdx_route_shift_codes_create(): never
 function fdx_route_shift_codes_disable(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
     $input = fdx_input();
     $id = (int) ($input['id'] ?? 0);
     if ($id <= 0) {
@@ -1090,7 +1090,7 @@ function fdx_route_shift_codes_disable(): never
 
 function fdx_route_technicians_list(): never
 {
-    fdx_require_staff(['admin', 'duty', 'dispatcher', 'viewer']);
+    fdx_require_staff();
     $stmt = fdx_db()->query("
         SELECT t.*,
                COUNT(a.id) AS active_orders,
@@ -1107,7 +1107,7 @@ function fdx_route_technicians_list(): never
 function fdx_route_technicians_create(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $name = trim((string) ($input['display_name'] ?? ''));
     if ($name === '') {
@@ -1178,7 +1178,7 @@ function fdx_route_technicians_create(): never
 function fdx_route_technicians_import_fy_users(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
 
     $pdo = fdx_db();
     $users = $pdo->query("
@@ -1243,7 +1243,7 @@ function fdx_route_technicians_import_fy_users(): never
 function fdx_route_technicians_bind_token(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $technicianId = (int) ($input['technician_id'] ?? 0);
     if ($technicianId <= 0) {
@@ -1278,7 +1278,7 @@ function fdx_route_technicians_bind_token(): never
 
 function fdx_route_orders_list(): never
 {
-    $staff = fdx_require_staff(['admin', 'duty', 'intake', 'dispatcher', 'service', 'viewer']);
+    $staff = fdx_require_staff();
     $status = trim((string) ($_GET['status'] ?? ''));
     $activityId = (int) ($_GET['activity_id'] ?? 0);
     $query = trim((string) ($_GET['q'] ?? ''));
@@ -1450,7 +1450,7 @@ function fdx_route_orders_customer_lookup(): never
 function fdx_route_orders_detail(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin', 'duty', 'intake', 'dispatcher', 'service']);
+    fdx_require_staff();
 
     $orderId = (int) ($_GET['id'] ?? $_GET['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -1549,7 +1549,7 @@ function fdx_order_detail_payload(int $orderId): array
 function fdx_route_orders_export(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
 
     $orderId = (int) ($_GET['order_id'] ?? $_GET['id'] ?? 0);
     $orderIds = $orderId > 0 ? [$orderId] : fdx_export_order_ids_from_query();
@@ -1588,7 +1588,7 @@ function fdx_route_orders_export(): never
 function fdx_route_orders_tech_stats(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin', 'duty', 'viewer']);
+    fdx_require_staff();
 
     $activityId = (int) ($_GET['activity_id'] ?? 0);
     $start = trim((string) ($_GET['start'] ?? ''));
@@ -1700,7 +1700,7 @@ function fdx_route_orders_tech_stats(): never
 function fdx_route_orders_export_csv(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
 
     fdx_audit('orders.export_csv', 'filter', [
         'status' => trim((string) ($_GET['status'] ?? '')),
@@ -2154,7 +2154,7 @@ function fdx_render_export_sms(array $smsLogs): string
 function fdx_route_orders_next_number(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin', 'duty', 'intake', 'dispatcher', 'service', 'viewer']);
+    fdx_require_staff();
 
     $stationNo = fdx_station_from_input($_GET['station_no'] ?? $_GET['position'] ?? null);
     $pdo = fdx_db();
@@ -2281,7 +2281,7 @@ function fdx_normalize_service_types(array $input): ?array
 function fdx_route_orders_create(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'intake']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
 
     $required = [
@@ -2424,7 +2424,7 @@ function fdx_route_orders_create(): never
 function fdx_route_orders_update(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2554,7 +2554,7 @@ function fdx_route_orders_update(): never
 function fdx_route_orders_cancel(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2641,7 +2641,7 @@ function fdx_count_order_evidence(PDO $pdo, int $orderId): int
 function fdx_route_orders_delete(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2690,7 +2690,7 @@ function fdx_route_orders_delete(): never
 function fdx_route_orders_restore(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2739,7 +2739,7 @@ function fdx_route_orders_restore(): never
 function fdx_route_orders_purge(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     $confirmNo = trim((string) ($input['order_no'] ?? ''));
@@ -2801,7 +2801,7 @@ function fdx_route_orders_purge(): never
 function fdx_route_orders_deletions(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin']);
+    fdx_require_staff();
     $limit = min(200, max(1, (int) ($_GET['limit'] ?? 100)));
     $stmt = fdx_db()->prepare("
         SELECT *
@@ -2816,7 +2816,7 @@ function fdx_route_orders_deletions(): never
 function fdx_route_orders_assign(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'dispatcher']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $technicianId = (int) ($input['technician_id'] ?? 0);
@@ -2875,7 +2875,7 @@ function fdx_route_orders_assign(): never
 function fdx_route_orders_claim_link(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'dispatcher']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3082,7 +3082,7 @@ function fdx_route_orders_submit_repair(): never
 function fdx_route_orders_staff_complete_repair(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'service']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $diagnosis = trim((string) ($input['diagnosis'] ?? ''));
@@ -3165,7 +3165,7 @@ function fdx_pickup_notice_payload(array $order): array
 function fdx_route_orders_sms_notice(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff(['admin', 'duty', 'service']);
+    fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3193,7 +3193,7 @@ function fdx_route_orders_sms_notice(): never
 function fdx_route_orders_sms_confirm(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'service']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3245,7 +3245,7 @@ function fdx_route_orders_sms_confirm(): never
 function fdx_route_orders_pickup(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'service']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $signature = trim((string) ($input['customer_signature'] ?? ''));
@@ -3311,7 +3311,7 @@ function fdx_route_orders_pickup(): never
 function fdx_route_pickup_ticket(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'service']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3688,7 +3688,7 @@ function fdx_route_pickup_sign(): never
 function fdx_route_pickup_review(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'duty', 'service']);
+    $staff = fdx_require_staff();
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $decision = trim((string) ($input['decision'] ?? ''));
@@ -3728,7 +3728,7 @@ function fdx_route_pickup_review(): never
 function fdx_route_pickup_reviews(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin', 'duty', 'service']);
+    fdx_require_staff();
     $limit = (int) ($_GET['limit'] ?? 40);
     $limit = max(1, min($limit, 120));
     $pdo = fdx_db();
@@ -3817,7 +3817,7 @@ function fdx_route_pickup_reviews(): never
 
 function fdx_route_dashboard_stats(): never
 {
-    fdx_require_staff(['admin', 'duty', 'intake', 'dispatcher', 'service', 'viewer']);
+    fdx_require_staff();
     $activityStmt = fdx_db()->query("
         SELECT id, name, activity_date, location, status
         FROM fdx_activities
