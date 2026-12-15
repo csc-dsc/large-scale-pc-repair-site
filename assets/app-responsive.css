@@ -366,7 +366,7 @@ img, canvas, video {
    原因：这页是「一屏看完」的门户，纵向空间比横向稀缺；而浏览器最小字号
    设置会把 11-13px 的小字强制放大（实测被拉到 16px），内容比设计稿更高。
    视口够高就不压，保住原有留白；矮了才逐档收。 */
-@media (max-height: 900px) {
+@media (max-height: 940px) {
   .home {
     padding: 28px 0 24px;
   }
