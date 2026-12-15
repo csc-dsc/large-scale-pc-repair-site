@@ -306,7 +306,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     if (staff) {
       const role = staff.role || '';
       if (role === 'admin') return '/hub';
-      if (['duty', 'intake', 'dispatcher', 'service'].includes(role)) return '/workbench';
+      if (['staff', 'duty'].includes(role)) return '/workbench';
       if (tech) return '/tech';
       return '/owner';
     }
@@ -333,7 +333,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     if (role === 'admin') {
       pages.push({ no: '01', label: '管理后台', path: '/admin/orders' });
       pages.push({ no: '03', label: '干事工作台', path: '/workbench' });
-    } else if (['duty', 'intake', 'dispatcher', 'service'].includes(role)) {
+    } else if (['staff', 'duty'].includes(role)) {
       pages.push({ no: '03', label: '干事工作台', path: '/workbench' });
     }
     if (tech) pages.push({ no: '02', label: '技术员工作台', path: '/tech' });
@@ -378,7 +378,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     if (staff.role_label) return staff.role_label;
     const labels = {
       admin: '管理员',
-      intake: '录入',
+      staff: '干事',
       dispatcher: '领取机器',
       service: '取机',
       viewer: '查看',
@@ -389,11 +389,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
 
   function stationsFor(staff) {
     const role = staff?.role || '';
-    const canUseOnsite = ['admin', 'duty'].includes(role);
+    const canUseOnsite = ['admin', 'staff', 'duty'].includes(role);
     return [
-      { key: 'intake', station: '1/4', title: '接机位', desc: '录入新订单', metric: 'waiting_assignment', href: '#/intake', enabled: canUseOnsite || role === 'intake' },
-      { key: 'dispatch', station: '6', title: '技术员取机位', desc: '技术员领取电脑及派单管理', metric: 'waiting_assignment', href: '#/dispatch', enabled: canUseOnsite || role === 'dispatcher' },
-      { key: 'service', station: '5', title: '机主取机位', desc: '机主取机通知及管理', metric: 'ready_for_pickup', href: '#/service', enabled: canUseOnsite || role === 'service' }
+      { key: 'intake', station: '1/4', title: '接机位', desc: '录入新订单', metric: 'waiting_assignment', href: '#/intake', enabled: canUseOnsite },
+      { key: 'dispatch', station: '6', title: '技术员取机位', desc: '技术员领取电脑及派单管理', metric: 'waiting_assignment', href: '#/dispatch', enabled: canUseOnsite },
+      { key: 'service', station: '5', title: '机主取机位', desc: '机主取机通知及管理', metric: 'ready_for_pickup', href: '#/service', enabled: canUseOnsite }
     ];
   }
 
@@ -1106,7 +1106,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         return (this.staff?.role || '') === 'admin';
       },
       canDuty() {
-        return ['admin', 'duty', 'intake', 'dispatcher', 'service'].includes(this.staff?.role || '');
+        return ['admin', 'staff', 'duty'].includes(this.staff?.role || '');
       },
       hasTechnician() {
         return !!this.technician;
@@ -4092,7 +4092,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           return {
             staff,
             roleLabel: roleLabelFor(staff),
-            canUseOnsite: ['admin', 'duty'].includes(staff?.role || ''),
+            canUseOnsite: ['admin', 'staff', 'duty'].includes(staff?.role || ''),
             stations: stationsFor(staff)
           };
         }
@@ -4218,10 +4218,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         const role = this.auth.staff?.role || '';
         const routeRoles = {
-          workbench: ['admin', 'duty', 'intake', 'dispatcher', 'service'],
-          intake: ['admin', 'duty', 'intake'],
-          dispatch: ['admin', 'duty', 'dispatcher'],
-          service: ['admin', 'duty', 'service']
+          workbench: ['admin', 'staff', 'duty'],
+          intake: ['admin', 'staff', 'duty'],
+          dispatch: ['admin', 'staff', 'duty'],
+          service: ['admin', 'staff', 'duty']
         };
         if (routeRoles[this.route.page] && !routeRoles[this.route.page].includes(role)) {
           go(landingFor(this.auth), true);
