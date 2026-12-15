@@ -401,6 +401,21 @@ img, canvas, video {
   }
 }
 
+@media (max-height: 770px) {
+  .home {
+    padding: 16px 0 14px;
+  }
+  .home .hero {
+    padding: 22px 0 14px;
+  }
+  .home .entry-grid {
+    margin-top: 16px;
+  }
+  .home .app-note {
+    margin-top: 10px;
+  }
+}
+
 /* 兜底：旧版 vue-app.js 被浏览器缓存时 footer 仍在，这里直接藏掉，
    不必等用户强刷缓存 */
 .home .home-footer {
