@@ -362,12 +362,13 @@ img, canvas, video {
   color: var(--muted);
 }
 
-/* 首页与门户：纵向留白各收一档，目标 1920x1080 @100% 不出纵向滚动 */
+/* 首页与门户：纵向留白各收一档，目标 1920x1080 @100% 不出纵向滚动
+   （实测 835px 视口下内容 834px，只差 1px 太贴边，再收 20px 留余量） */
 .home {
-  padding: 40px 0 32px;
+  padding: 34px 0 28px;
 }
 .home .hero {
-  padding: 44px 0 28px;
+  padding: 38px 0 24px;
 }
 .home .hero h1 {
   font-size: clamp(40px, 6vw, 64px);
