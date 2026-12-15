@@ -611,6 +611,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       <Topbar label="大修作战面板" home="#/"></Topbar>
       <main class="shell home">
         <section class="hero">
+          <p class="brand-line">FEIYANG CLUB · MAINTENANCE SYSTEM</p>
           <p class="eyebrow">// FEIYANG · 大修作战面板</p>
           <h1>飞扬大修</h1>
           <div class="hero-en">MAINTENANCE OPS</div>
@@ -643,7 +644,6 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           </div>
           <p class="app-note">技术员和小干事可以按需下载云上飞扬 APP：<a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">https://foc.feiyang.ac.cn/</a></p>
         </section>
-        <footer class="home-footer">// SCU FEIYANG CLUB · MAINTENANCE SYSTEM</footer>
       </main>
     `
   };
@@ -1155,6 +1155,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           </div>
         </header>
         <section class="hero">
+          <p class="brand-line">FEIYANG CLUB · MAINTENANCE SYSTEM</p>
           <p class="eyebrow">// FEIYANG · 大修主页面</p>
           <h1>{{ staff.display_name }}</h1>
           <div class="ops-meta">{{ activityLine }}</div>
@@ -1187,7 +1188,6 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           </div>
           <p class="app-note">四个入口共用同一个账号指纹（staff #{{ staff.id }}），活动与工单只记录一次，不因切换身份重复计数。机主进度查询走 <a href="#/query">#/query</a>。</p>
         </section>
-        <footer class="home-footer">// SCU FEIYANG CLUB · MAINTENANCE SYSTEM</footer>
       </main>
     `
   };
