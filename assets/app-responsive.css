@@ -362,22 +362,43 @@ img, canvas, video {
   color: var(--muted);
 }
 
-/* 首页与门户：纵向留白各收一档，目标 1920x1080 @100% 不出纵向滚动
-   （实测 835px 视口下内容 834px，只差 1px 太贴边，再收 20px 留余量） */
-.home {
-  padding: 34px 0 28px;
+/* 首页与门户：按视口高度分档压缩，不按宽度。
+   原因：这页是「一屏看完」的门户，纵向空间比横向稀缺；而浏览器最小字号
+   设置会把 11-13px 的小字强制放大（实测被拉到 16px），内容比设计稿更高。
+   视口够高就不压，保住原有留白；矮了才逐档收。 */
+@media (max-height: 900px) {
+  .home {
+    padding: 28px 0 24px;
+  }
+  .home .hero {
+    padding: 32px 0 22px;
+  }
+  .home .entry-grid {
+    margin-top: 24px;
+  }
+  .home .app-note {
+    margin-top: 18px;
+  }
 }
-.home .hero {
-  padding: 38px 0 24px;
-}
-.home .hero h1 {
-  font-size: clamp(40px, 6vw, 64px);
-}
-.home .entry-grid {
-  margin-top: 28px;
-}
-.home .app-note {
-  margin-top: 24px;
+@media (max-height: 820px) {
+  .home {
+    padding: 22px 0 18px;
+  }
+  .home .hero {
+    padding: 26px 0 18px;
+  }
+  .home .hero h1 {
+    font-size: clamp(36px, 5vw, 56px);
+  }
+  .home .entry-grid {
+    margin-top: 20px;
+  }
+  .home .app-note {
+    margin-top: 14px;
+  }
+  .home .entry-card {
+    min-height: 104px;
+  }
 }
 
 /* 兜底：旧版 vue-app.js 被浏览器缓存时 footer 仍在，这里直接藏掉，
