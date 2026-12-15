@@ -195,7 +195,7 @@ function fdx_fusion_staff_login(): never
     }
 
     // 共用值班账号（duty）任何情况下都不允许口令登录，只能扫码。
-    if (($staff['role'] ?? '') === 'duty') {
+    if (($staff['username'] ?? '') === 'staff') {
         fdx_json(false, null, '共用值班账号不支持口令登录，请使用扫码登录', 403);
     }
 
@@ -203,21 +203,61 @@ function fdx_fusion_staff_login(): never
     $boundStmt->execute([':sid' => (int) $staff['id']]);
     $boundUid = $boundStmt->fetchColumn();
 
+    // 值班码第二因子（2026-12-15）：每场活动发不同的码，没参加这场的干事进不来，
+    // 也改不了工单。管理员走管理后台，不受此约束，否则连建码的人自己都进不去。
+    $roleKey = strtolower((string) $staff['role']);
+    $dutyGate = null;
+    if ($roleKey !== 'admin') {
+        $dutyCode = trim((string) ($input['duty_code'] ?? ''));
+        if ($dutyCode === '') {
+            fdx_json(false, [
+                'need_duty_code' => true,
+                'account' => (string) $staff['username'],
+                'display_name' => (string) $staff['display_name'],
+                'must_change_password' => (bool) $staff['must_change_password'],
+            ], '请输入本场活动值班码', 428);
+        }
+        try {
+            $duty = fdx_fusion_verify_duty_code($dutyCode);
+        } catch (RuntimeException $e) {
+            fdx_fusion_login_log((int) $staff['id'], (string) $staff['username'], 'password_gate_fail', null, null, fdx_fusion_login_fingerprint($input));
+            fdx_json(false, [
+                'need_duty_code' => true,
+                'reason' => $e->getMessage(),
+            ], $e->getMessage(), 401);
+        }
+        // 会话有效期跟随值班码，最长 12 小时（与扫码登录同一口径）
+        $ttlSec = $duty['ttl_sec'] ?? null;
+        $gateExpiresAt = ($ttlSec !== null && (int) $ttlSec > 0) ? time() + (int) $ttlSec : 0;
+        $cap = time() + 12 * 3600;
+        if ($gateExpiresAt <= 0 || $gateExpiresAt > $cap) {
+            $gateExpiresAt = $cap;
+        }
+        $dutyGate = [
+            'shift_code_id' => (int) $duty['id'],
+            'activity_id' => (int) $duty['activity_id'],
+            'verified_at' => time(),
+            'expires_at' => $gateExpiresAt,
+        ];
+    }
+
     $_SESSION['staff'] = [
         'id' => (int) $staff['id'],
         'username' => $staff['username'],
         'display_name' => $staff['display_name'],
-        'role' => $staff['role'],
+        'role' => $roleKey,
         'fy_uid' => $boundUid !== false ? (int) $boundUid : null,
         'auth_type' => 'password',
+        'duty_gate' => $dutyGate,
     ];
     fdx_db()->prepare('UPDATE fdx_staff_users SET last_login_at = NOW() WHERE id = :id')
         ->execute([':id' => (int) $staff['id']]);
-    fdx_fusion_login_log((int) $staff['id'], $staff['username'], 'password', null, null, fdx_fusion_login_fingerprint($input));
+    fdx_fusion_login_log((int) $staff['id'], $staff['username'], 'password', $dutyGate['shift_code_id'] ?? null, $dutyGate['activity_id'] ?? null, fdx_fusion_login_fingerprint($input));
 
     fdx_json(true, [
         'staff' => $_SESSION['staff'],
         'must_change_password' => (bool) $staff['must_change_password'],
+        'duty_gate' => $dutyGate,
     ], '登录成功');
 }
 
@@ -269,17 +309,48 @@ function fdx_fusion_shift_login(): never
         throw $e;
     }
 
-    $_SESSION['staff'] = [
-        'id' => null,
-        'username' => 'shift:' . (int) $shiftCode['id'],
-        'display_name' => $shiftCode['label'],
-        'role' => 'duty',
-        'role_label' => '现场值班',
-        'auth_type' => 'shift_code',
+    $existing = $_SESSION['staff'] ?? null;
+    $keepIdentity = is_array($existing) && !empty($existing['id']);
+
+    // 匿名码会话同样要带 duty_gate：门禁统一只看 duty_gate，不再按登录方式分支。
+    $ttlSec = null;
+    $rawExp = $shiftCode['expires_at'] ?? null;
+    if ($rawExp !== null && (string) $rawExp !== '') {
+        $ttlStmt = $pdo->prepare('SELECT TIMESTAMPDIFF(SECOND, NOW(), :exp) AS ttl');
+        $ttlStmt->execute([':exp' => $rawExp]);
+        $ttlSec = (int) $ttlStmt->fetchColumn();
+    }
+    $gateExpiresAt = ($ttlSec !== null && $ttlSec > 0) ? time() + $ttlSec : 0;
+    $cap = time() + 12 * 3600;
+    if ($gateExpiresAt <= 0 || $gateExpiresAt > $cap) {
+        $gateExpiresAt = $cap;
+    }
+    $gate = [
         'shift_code_id' => (int) $shiftCode['id'],
         'activity_id' => $shiftCode['activity_id'] ? (int) $shiftCode['activity_id'] : null,
-        'activity_name' => $shiftCode['activity_name'] ?? null,
+        'verified_at' => time(),
+        'expires_at' => $gateExpiresAt,
     ];
+
+    if ($keepIdentity) {
+        // 账号已登录：只补第二因子，身份不覆盖，工单操作能追溯到具体人。
+        $existing['duty_gate'] = $gate;
+        $existing['auth_type'] = 'password+shift_code';
+        $_SESSION['staff'] = $existing;
+    } else {
+        $_SESSION['staff'] = [
+            'id' => null,
+            'username' => 'shift:' . (int) $shiftCode['id'],
+            'display_name' => $shiftCode['label'],
+            'role' => 'staff',
+            'role_label' => '干事',
+            'auth_type' => 'shift_code',
+            'shift_code_id' => (int) $shiftCode['id'],
+            'activity_id' => $gate['activity_id'],
+            'activity_name' => $shiftCode['activity_name'] ?? null,
+            'duty_gate' => $gate,
+        ];
+    }
     fdx_fusion_login_log(null, 'shift:' . (int) $shiftCode['id'], 'shift_code',
         (int) $shiftCode['id'], $_SESSION['staff']['activity_id'], fdx_fusion_login_fingerprint($input));
 
@@ -320,7 +391,7 @@ function fdx_fusion_staff_change_password(): never
 function fdx_fusion_issue_intake_ticket(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'intake', 'dispatcher']);
+    $staff = fdx_require_staff();
     if (empty($staff['id'])) {
         fdx_json(false, null, '请使用干事个人账号登录后再生成入口', 403);
     }
@@ -739,7 +810,7 @@ function fdx_fusion_owner_upload_evidence(): never
 function fdx_fusion_intake_review(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff(['admin', 'intake', 'dispatcher']);
+    $staff = fdx_require_staff();
     if (empty($staff['id'])) {
         fdx_json(false, null, '请使用干事个人账号登录', 403);
     }
@@ -882,7 +953,7 @@ function fdx_fusion_appearance_check(): never
 function fdx_fusion_orders_pending(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff(['admin', 'intake', 'dispatcher']);
+    fdx_require_staff();
     $stmt = fdx_db()->prepare("
         SELECT id, order_no, station_no, customer_name, customer_phone,
                customer_wechat, customer_qq, college, dormitory, student_id,
@@ -1008,7 +1079,7 @@ function fdx_fusion_resolve_role(int $uid): array
     if ($roster) {
         return [
             'kind' => 'duty',
-            'role' => 'duty',
+            'role' => 'staff',
             'landing' => '/workbench',
             'roster' => $roster,
             'fy_uid' => $uid,
@@ -1130,17 +1201,56 @@ function fdx_fusion_staff_sso(): never
     $who = fdx_fusion_resolve_role($uid);
     $fingerprint = fdx_fusion_login_fingerprint($input);
 
-    // 一、干事：identity 绑定
+    // 一、干事：identity 绑定 + 当班值班码（2026-12-15 与口令登录统一口径）
+    // 权限扁平化后干事只剩 staff 一个角色，所以扫码登录也必须过值班码这一关：
+    // 每场活动发的码不同，没参加这场的人扫了自己的微信也进不来写操作。admin 豁免。
     if ($who['kind'] === 'staff') {
         $staff = $who['staff'];
+        $roleKey = strtolower((string) $staff['role']);
+        $dutyGate = null;
+        if ($roleKey !== 'admin') {
+            $dutyCode = trim((string) ($input['duty_code'] ?? ''));
+            if ($dutyCode === '') {
+                fdx_json(false, [
+                    'need_duty_code' => true,
+                    'account' => (string) $staff['username'],
+                    'display_name' => (string) $staff['display_name'],
+                    'fy_uid' => $uid,
+                ], '请输入本场活动值班码', 428);
+            }
+            try {
+                $duty = fdx_fusion_verify_duty_code($dutyCode);
+            } catch (RuntimeException $e) {
+                fdx_fusion_login_log((int) $staff['id'], (string) $staff['username'], 'fy_sso_gate_fail', null, null, $fingerprint);
+                fdx_json(false, [
+                    'need_duty_code' => true,
+                    'reason' => $e->getMessage(),
+                    'fy_uid' => $uid,
+                ], $e->getMessage(), 401);
+            }
+            $ttlSec = $duty['ttl_sec'] ?? null;
+            $gateExpiresAt = ($ttlSec !== null && (int) $ttlSec > 0) ? time() + (int) $ttlSec : 0;
+            $cap = time() + 12 * 3600;
+            if ($gateExpiresAt <= 0 || $gateExpiresAt > $cap) {
+                $gateExpiresAt = $cap;
+            }
+            $dutyGate = [
+                'shift_code_id' => (int) $duty['id'],
+                'activity_id' => (int) $duty['activity_id'],
+                'verified_at' => time(),
+                'expires_at' => $gateExpiresAt,
+            ];
+        }
+
         unset($_SESSION['technician']);
         $_SESSION['staff'] = [
             'id' => (int) $staff['id'],
             'username' => $staff['username'],
             'display_name' => $staff['display_name'],
-            'role' => $staff['role'],
-            'auth_type' => 'fy_sso',
+            'role' => $roleKey,
+            'auth_type' => $dutyGate ? 'fy_sso+shift_code' : 'fy_sso',
             'fy_uid' => $uid,
+            'duty_gate' => $dutyGate,
         ];
         try {
             fdx_db()->prepare('UPDATE fdx_staff_users SET last_login_at = NOW() WHERE id = :id')
@@ -1148,13 +1258,21 @@ function fdx_fusion_staff_sso(): never
         } catch (Throwable $e) {
             error_log('[sso] touch last_login_at failed');
         }
-        fdx_fusion_login_log((int) $staff['id'], (string) $staff['username'], 'fy_sso', null, null, $fingerprint);
+        fdx_fusion_login_log(
+            (int) $staff['id'],
+            (string) $staff['username'],
+            'fy_sso',
+            $dutyGate['shift_code_id'] ?? null,
+            $dutyGate['activity_id'] ?? null,
+            $fingerprint
+        );
 
         fdx_json(true, [
             'staff' => $_SESSION['staff'],
             'role' => (string) $who['role'],
             'landing' => (string) $who['landing'],
             'fy_uid' => $uid,
+            'duty_gate' => $dutyGate,
         ], '登录成功');
     }
 
@@ -1226,7 +1344,7 @@ function fdx_fusion_staff_sso(): never
             'id' => (int) $shared['id'],
             'username' => $shared['username'],
             'display_name' => (string) (($roster['realname'] ?? '') !== '' ? $roster['realname'] : $shared['display_name']),
-            'role' => 'duty',
+            'role' => 'staff',
             'auth_type' => 'fy_sso',
             'fy_uid' => $uid,
             'shared_account' => true,
@@ -1256,7 +1374,7 @@ function fdx_fusion_staff_sso(): never
 
         fdx_json(true, [
             'staff' => $_SESSION['staff'],
-            'role' => 'duty',
+            'role' => 'staff',
             'landing' => '/workbench',
             'fy_uid' => $uid,
             'duty_gate' => $_SESSION['staff']['duty_gate'],
