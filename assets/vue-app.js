@@ -3117,9 +3117,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       // 2026-12-16 工牌三维控制：一个 rAF 循环同时管「陀螺仪跟随」和「拖动旋转」，两者互斥——
       // 抓取期间只有拖拽在写 transform，松手回正后才交还陀螺仪，不会互相抢。
-      // 陀螺仪：nx/ny 归一化到 -1..1 → rotateY = nx*14、rotateX = -ny*26，叠 -8px 反向位移，lerp(0.12) 阻尼收敛。
-      // 旋转：只绕 Y 累计，0.5deg/px，不设上限；竖直位移叠到 rotateX（限 ±60deg），松手 rotateX 0.5s 缓动归零，
-      //      rotateY 走角速度惯性（每帧 ×0.94，|v|<0.4 停）后补正到最近 180° 整数倍。不做上下翻转。
+      // 陀螺仪：nx/ny 归一化到 -1..1 → rotateY = nx*14、rotateX = -ny*26，叠 ±10px 反向位移，lerp(0.12) 阻尼收敛。
+      // 旋转：位移直驱，rotateY = 按下瞬间角度 + dx*0.45deg/px，1:1 跟手，不限圈数；竖直位移叠到 rotateX（限 ±60deg），
+      //      松手 rotateX 0.5s 缓动归零；rotateY 取最后 100ms 手势速度当初始角速度，封顶 6deg/帧，
+      //      衰减随初速线性插值：慢拖（<1deg/帧）0.7 快速停，快甩（>4deg/帧）0.96 滑得久，停稳后补正到最近 180° 整数倍。
       // 监听只挂在舞台与板身（不是 document），unmounted 全部摘掉并 cancel rAF；reduced-motion 下一律不挂，静态正面。
       bindPlate() {
         this.unbindPlate();
@@ -3130,12 +3131,18 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         const capable = !window.matchMedia('(pointer: coarse), (hover: none)').matches;
         const GYRO_Y = 14;
         const GYRO_X = 26;
-        const MAX_SHIFT = 8;
-        const SENS_Y = 0.5;
+        const MAX_SHIFT = 10;
+        const SENS_Y = 0.45;   // deg/px：位移直驱 1:1 跟手
         const SENS_X = 0.34;
         const MAX_DRAG_X = 60;
         const SLOP = 6;
         const X_BACK_MS = 500;
+        const VEL_WINDOW_MS = 100;   // 松手前取最后 100ms 手势速度
+        const VEL_MAX = 6;           // 初角速度封顶 6deg/帧
+        const DECAY_SLOW = 0.7;      // 慢拖（<1deg/帧）快速停
+        const DECAY_FAST = 0.96;     // 快甩（>4deg/帧）滑得久
+        const V_SLOW = 1;
+        const V_FAST = 4;
         const st = {
           mode: 'idle',        // idle | drag | settle
           angleY: 0,           // 绕 Y 的累计角（自由值，可为任意大）
@@ -3149,6 +3156,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           from: null,
           moved: 0,
           lastMoveT: 0,
+          trail: [],           // 最近 100ms 的 pointer 轨迹 {x, t}
           raf: 0
         };
         const gy = { rx: 0, ry: 0, tx: 0, ty: 0 };   // 陀螺仪目标
@@ -3166,8 +3174,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         const stepSettle = (now) => {
           let busy = false;
           if (Math.abs(st.velY) > 0.4) {
+            const v = Math.abs(st.velY);
+            const t = Math.max(0, Math.min(1, (v - V_SLOW) / (V_FAST - V_SLOW)));
+            const decay = DECAY_SLOW + t * (DECAY_FAST - DECAY_SLOW);
             st.angleY += st.velY;
-            st.velY *= 0.94;
+            st.velY *= decay;
             busy = true;
           } else {
             st.velY = 0;
@@ -3263,6 +3274,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           st.pointerId = event.pointerId;
           st.moved = 0;
           st.from = { x: event.clientX, y: event.clientY, ry: st.angleY, rx: st.angleX };
+          st.trail = [{ x: event.clientX, t: performance.now() }];
+          st.lastMoveT = performance.now();
           if (st.raf) {
             window.cancelAnimationFrame(st.raf);   // 陀螺仪的待办帧立刻作废，避免和拖拽抢同一帧
             st.raf = 0;
@@ -3288,8 +3301,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           st.moved = Math.max(st.moved, Math.abs(dx) + Math.abs(dy));
           st.angleY = st.from.ry + dx * SENS_Y;
           st.angleX = Math.max(-MAX_DRAG_X, Math.min(MAX_DRAG_X, st.from.rx - dy * SENS_X));
-          st.velY = st.velY * 0.4 + (dx * SENS_Y) * 0.6;   // 角速度估计，供松手惯性用
-          st.lastMoveT = performance.now();
+          const now = performance.now();
+          st.trail.push({ x: event.clientX, t: now });
+          while (st.trail.length > 2 && now - st.trail[0].t > VEL_WINDOW_MS) st.trail.shift();
+          st.lastMoveT = now;
           paint();
         };
         const settle = (event) => {
@@ -3303,9 +3318,16 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           plate.style.willChange = '';
           if (st.moved < SLOP) {
             st.velY = 0;                                  // 点击：不转，原样停在当前面
+          } else if (performance.now() - st.lastMoveT > VEL_WINDOW_MS) {
+            st.velY = 0;                                  // 停住再松手不该甩出去
+          } else {
+            const first = st.trail[0];
+            const last = st.trail[st.trail.length - 1];
+            const dt = Math.max(1, last.t - first.t);
+            const vPerMs = (last.x - first.x) / dt;       // px/ms
+            st.velY = vPerMs * 16.7 * SENS_Y;             // 折成 deg/帧（60fps 帧长 16.7ms）
+            st.velY = Math.max(-VEL_MAX, Math.min(VEL_MAX, st.velY));
           }
-          if (performance.now() - st.lastMoveT > 80) st.velY = 0;   // 停住再松手不该甩出去
-          st.velY = Math.max(-45, Math.min(45, st.velY));
           st.xFrom = st.angleX;
           st.xT0 = performance.now();
           st.snapping = false;
@@ -3407,10 +3429,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <header class="tech-plate" ref="techPlate" :class="{ 'is-dragging': plateDragging }">
                 <span class="tech-plate__wall is-left" aria-hidden="true"></span>
                 <span class="tech-plate__wall is-right" aria-hidden="true"></span>
-                <span class="tech-plate__wall is-base-left" aria-hidden="true"></span>
-                <span class="tech-plate__wall is-base-right" aria-hidden="true"></span>
+                <span class="tech-plate__wall is-bottom-l" aria-hidden="true"></span>
+                <span class="tech-plate__wall is-bottom-r" aria-hidden="true"></span>
                 <span class="tech-plate__wall is-top" aria-hidden="true"></span>
-                <span class="tech-plate__wall is-bottom" aria-hidden="true"></span>
                 <div class="tech-face is-front">
                   <div class="tech-face__skin" aria-hidden="true">
                     <span class="tech-face__rim"></span>
@@ -3419,7 +3440,6 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <div class="tech-face__scan"><i></i></div>
                     <div class="pcb">
                       <span class="pcb__frame"></span>
-                      <span class="pcb__chip"><i></i><b>FY-MCU<br>BATCH 2026</b></span>
                       <span class="pcb__silk is-a">FY-TECH · REV.2</span>
                       <span class="pcb__trace is-a"></span>
                       <span class="pcb__trace is-b"></span>
@@ -3430,6 +3450,19 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                       <span class="pcb__hole is-tr"></span>
                       <span class="pcb__hole is-bl"></span>
                       <span class="pcb__hole is-br"></span>
+                    </div>
+                  </div>
+                  <div class="tech-chip" aria-hidden="true">
+                    <div class="tech-chip__side tech-chip__side--left"></div>
+                    <div class="tech-chip__side tech-chip__side--right"></div>
+                    <div class="tech-chip__side tech-chip__side--back"></div>
+                    <div class="tech-chip__side tech-chip__side--front"></div>
+                    <div class="tech-chip__top"><i></i><b>FY-MCU<br>BATCH 2026</b></div>
+                    <div class="tech-pins tech-pins--left" aria-hidden="true">
+                      <span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span>
+                    </div>
+                    <div class="tech-pins tech-pins--right" aria-hidden="true">
+                      <span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span>
                     </div>
                   </div>
                   <div class="tech-fy" aria-hidden="true">
