@@ -13,7 +13,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>飞扬大修</title>
   <link rel="stylesheet" href="assets/notyf.min.css">
-  <link rel="stylesheet" href="assets/app.css?v=20261216m">
+  <link rel="stylesheet" href="assets/app.css?v=20261216n">
   <!-- 2026-12-15 响应式补丁：只追加覆盖规则，不动 app.css 本体；删掉这一行即可整体回滚 -->
   <link rel="stylesheet" href="assets/app-responsive.css?v=20261215g">
   <style id="fy-login-skin">
@@ -535,7 +535,7 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   <script src="assets/qr.js"></script>
   <script src="assets/workflow.js?v=20261216c"></script>
   <script src="assets/jsqr.min.js?v=20261115d"></script>
-  <script src="assets/vue-app.js?v=20261216s"></script>
+  <script src="assets/vue-app.js?v=20261216t"></script>
 <script>
 (function(){
   var seen = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -585,17 +585,25 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
      原生链路活着时两者互不覆盖，原生链路沉默时这里单独提供 ±10px 视差 */
   function layerEl(){ return document.querySelector('.tech-plate-scale'); }
   function step(){
-    raf = 0;
-    var l = layerEl(); if (!l) return;
+    var l = layerEl();
+    if (!l) { raf = 0; return; }
     tx += (gx - tx) * 0.12; ty += (gy - ty) * 0.12;
     l.style.translate = tx.toFixed(2) + 'px ' + ty.toFixed(2) + 'px';
-    if (Math.abs(gx - tx) > 0.05 || Math.abs(gy - ty) > 0.06) raf = window.requestAnimationFrame(step);
+    if (Math.abs(gx - tx) > 0.05 || Math.abs(gy - ty) > 0.06) schedule(); else raf = 0;
+  }
+  /* rAF + 定时器双保险：被节流/后台的标签页里 rAF 不触发时，定时器兜住 */
+  function schedule(){
+    if (raf) return;
+    var fired = false;
+    raf = 1;
+    var wd = setTimeout(function(){ if (fired) return; fired = true; raf = 0; step(); }, 90);
+    window.requestAnimationFrame(function(){ if (fired) return; fired = true; clearTimeout(wd); raf = 0; step(); });
   }
   document.addEventListener('pointermove', function(e){
     var s = stageEl(); if (!s) return;
     var r = s.getBoundingClientRect(); if (!r.width) return;
     var inside = e.clientX >= r.left - 40 && e.clientX <= r.right + 40 && e.clientY >= r.top - 40 && e.clientY <= r.bottom + 40;
-    if (!inside) { if (active) { gx = 0; gy = 0; if (!raf) raf = window.requestAnimationFrame(step); } return; }
+    if (!inside) { if (active) { gx = 0; gy = 0; schedule(); } return; }
     var nx = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2)));
     var ny = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / (r.height / 2)));
     if (!active) {
@@ -607,15 +615,14 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
           var p = plateEl();
           var v = p ? parseFloat(p.style.getPropertyValue('--tx') || '0') : 0;
           if (Math.abs(v) < 0.5 && Math.abs(cx) > 0.3) {
-            active = true; gx = -cx * 10; gy = -cy * 10;
-            if (!raf) raf = window.requestAnimationFrame(step);
+            active = true; gx = -cx * 10; gy = -cy * 10; schedule();
           }
         }, 500);
       })(nx, ny);
       return;
     }
     gx = -nx * 10; gy = -ny * 10;
-    if (!raf) raf = window.requestAnimationFrame(step);
+    schedule();
   }, { passive: true });
 })();
 </script></body>
