@@ -4822,64 +4822,59 @@ button.admin-row-main.is-pressing {
 .stz-sata::after  { left: 0; right: 0; bottom: -2.5px; height: 5px; transform: translateZ(2.5px) rotateX(-90deg); }
 
 
-/* ===== 电子流 / 走线（flowz- 前缀）===== */
-/* ── flowz v9 · 四格贴面层 ───────────────────────────────────────────────
-   底板 720×405 固定 px；四格各自 absolute 定位到子板矩形，overflow:hidden。
-   内部坐标为板内绝对 px 减格原点。
+/* ===== 电子流 / 走线（fx- 前缀，v10 单通路）===== */
+/* ── CIRCUIT v10 · 单条主通路的走线与电流 ───────────────────────────────
+   上一版四格各一条线段，跨板缝断开 → 看起来互不相连。本版整块 720×405 一层，
+   内部只有一条闭合 path，电流用 SMIL animateMotion 绑这条 path 跑全程。
+   动效只碰 transform / opacity / stroke；禁 filter / backdrop-filter / mask / clip-path。 */
 
-   v9 改动（2026-12-16 第二轮）：
-     上一版每格只有一条水平母线 + 一条竖支线，电子用 translateX 直推，
-     读出来就是「所有点一起水平向右移」，与电路无关。
-     本版走线改为 SVG 折线（含 90° 拐角与分支），一条 path 只在一处定义，
-     电子用 animateMotion + mpath 绑定同一条 path —— 电子与铜线共用同一份几何，
-     到拐角必然跟着拐弯，不存在「点在飘、线在别处」。
-     斜向扫光带整块移除（那层横扫是最像「整体横移」的观感来源）。
-
-   颜色每格一套：A 金 / B 青 / C 绿 / D 紫，由 --fz-c 下发到 SVG 内部。
-   除指示点与板边呼吸外不再叠加其他运动层。 */
-
-.flowz {
+.fx {
   position: absolute;
+  inset: 0;
   overflow: hidden;
   transform: translateZ(5px);
+  pointer-events: none;
 }
 
-/* A 身份区 x0..232, y0..392 */
-.flowz--a { left: 0;    top: 0;    width: 232px; height: 392px; --fz-c: #d6a359; }
-/* B 逻辑区 x232..456, y0..250 */
-.flowz--b { left: 232px; top: 0;   width: 224px; height: 250px; --fz-c: #00f0ff; }
-/* C 散热区 x456..720, y12..250 */
-.flowz--c { left: 456px; top: 12px; width: 264px; height: 238px; --fz-c: #39ff14; }
-/* D 存储区 x232..720, y250..405 */
-.flowz--d { left: 232px; top: 250px; width: 488px; height: 155px; --fz-c: #b026ff; }
-
-/* ── ① 走线画布：与格同尺寸，viewBox 1:1 映射，不缩放 ── */
-.flowz-svg {
+.fx-svg {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
-  pointer-events: none;
 }
 
-/* 铜线：一条宽而淡的底 + 一条细而亮的芯，叠出边缘光，不用 filter */
-.flowz-tr {
+/* 铜箔：宽而淡的底 + 细而亮的芯，叠出边光，不用滤镜 */
+.fx-main {
   fill: none;
-  stroke: var(--fz-c);
+  stroke: #e0b06a;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.flowz-tr--glow { stroke-width: 4.2; opacity: .18; }
-.flowz-tr--core { stroke-width: 1.15; opacity: .82; }
+.fx-main--glow { stroke-width: 5;   opacity: .20; }
+.fx-main--core { stroke-width: 1.3; opacity: .88; }
 
-/* ── ② 电子：外圈光晕 + 内芯，整组挂在 animateMotion 上 ── */
-.flowz-e__halo { fill: var(--fz-c); opacity: .45; }
-.flowz-e__core { fill: #ffffff; opacity: .98; }
+/* 支线：比主干细一号、更暗，读起来是「引到器件上的短线」 */
+.fx-branch {
+  fill: none;
+  stroke: #c79a58;
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .62;
+}
 
-/* 过孔：铜环 + 中心孔，落在折线拐点上 */
-.flowz-via {
+/* 锚点只承载坐标，不可见 */
+.fx-anchor { fill: none; stroke: none; }
+
+/* 电流：拖尾椭圆 + 光晕 + 白芯。朝向由 animateMotion 的 rotate="auto" 负责 */
+.fx-dot__trail { fill: url(#fxTrail); }
+.fx-dot__halo  { fill: #ffce8a; opacity: .34; }
+.fx-dot__core  { fill: #ffffff; opacity: .98; }
+
+/* 过孔：铜环 + 中心孔 */
+.fx-via {
   position: absolute;
   width: 5px;
   height: 5px;
@@ -4888,91 +4883,113 @@ button.admin-row-main.is-pressing {
   background: radial-gradient(circle at 40% 34%, rgba(240,206,150,.85) 0 26%, rgba(150,110,60,.75) 30% 60%, rgba(10,16,14,.9) 64% 100%);
   box-shadow: 0 0 0 .5px rgba(0, 0, 0, .65);
 }
-.flowz-via--a1 { left: 150px; top: 302px; }
-.flowz-via--a2 { left: 150px; top: 382px; }
-.flowz-via--a3 { left: 218px; top: 382px; }
-.flowz-via--b1 { left: 192px; top: 196px; }
-.flowz-via--b2 { left: 192px; top: 238px; }
-.flowz-via--c1 { left: 236px; top: 84px; }
-.flowz-via--c2 { left: 236px; top: 144px; }
-.flowz-via--d1 { left: 228px; top: 96px; }
-.flowz-via--d2 { left: 228px; top: 142px; }
 
-/* ── ③ 板边呼吸光晕：每格内侧窄框，慢呼吸、相位错开 ── */
-.flowz-edge {
+/* 板边呼吸光晕 */
+.fx-edge {
   position: absolute;
   inset: 3px;
   border: 1px solid rgba(0, 240, 255, .14);
   border-radius: 4px;
   box-shadow: inset 0 0 10px rgba(0, 240, 255, .05);
-  animation: flowz-edge-breathe 7s ease-in-out infinite alternate;
+  animation: fx-edge-breathe 7s ease-in-out infinite alternate;
 }
-.flowz--b .flowz-edge { animation-delay: 1.2s; }
-.flowz--c .flowz-edge { animation-delay: 2.4s; }
-.flowz--d .flowz-edge { animation-delay: 3.6s; }
-@keyframes flowz-edge-breathe {
+@keyframes fx-edge-breathe {
   from { opacity: .40; }
   to   { opacity: .66; }
 }
 
-/* ── ④ 指示点慢闪：四枚相位错开 ── */
-.flowz-lamp {
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
+@media (prefers-reduced-motion: reduce) {
+  .fx-dot { display: none; }
+  .fx-edge { animation: none; opacity: .4; }
 }
-.flowz-lamp--a {
-  left: 206px; top: 26px;
-  background: #00f0ff;
-  box-shadow: 0 0 6px rgba(0, 240, 255, .8);
-  animation: flowz-lamp-a 3.6s ease-in-out infinite alternate;
+/* ===== 电流到达时的器件反应 ==== */
+/* ── CIRCUIT v10 · 电流到达时的器件反应 ─────────────────────────────────
+   机制：src/circuit.js 采样出每个器件在通路上的位置，把它换算成负的 animation-delay
+   写进器件自己的 --fx-d；这里的动画周期统一 12s（等于主电流一圈），
+   关键帧集中在开头 1.2s，所以「电流到位」和「器件反应」是同一时刻。
+   只碰 transform / opacity / box-shadow，禁 filter / mask / clip-path。
+   没被绑定（没有 data-fx-bound="1"）时一律不播，避免和电流各走各的。 */
+
+/* ① FY 徽章：霓虹闪两下 */
+@keyframes fx-fy-flash {
+  0%    { box-shadow: 0 0 0 1px rgba(0,240,255,.38), 0 0 12px rgba(0,240,255,.20); }
+  1.2%  { box-shadow: 0 0 0 2px rgba(0,240,255,.95), 0 0 26px rgba(0,240,255,.85); }
+  2.8%  { box-shadow: 0 0 0 1px rgba(0,240,255,.50), 0 0 14px rgba(0,240,255,.34); }
+  4.6%  { box-shadow: 0 0 0 2px rgba(0,240,255,.80), 0 0 22px rgba(0,240,255,.60); }
+  9%, 100% { box-shadow: 0 0 0 1px rgba(0,240,255,.38), 0 0 12px rgba(0,240,255,.20); }
 }
-@keyframes flowz-lamp-a {
-  from { opacity: .25; }
-  to   { opacity: .9; }
-}
-.flowz-lamp--b {
-  left: 200px; top: 24px;
-  background: #ff2e97;
-  box-shadow: 0 0 6px rgba(255, 46, 151, .8);
-  animation: flowz-lamp-b 4.4s ease-in-out .9s infinite alternate;
-}
-@keyframes flowz-lamp-b {
-  from { opacity: .85; }
-  to   { opacity: .28; }
-}
-.flowz-lamp--c {
-  left: 238px; top: 24px;
-  background: #39ff14;
-  box-shadow: 0 0 6px rgba(57, 255, 20, .8);
-  animation: flowz-lamp-c 5.2s ease-in-out 1.8s infinite alternate;
-}
-@keyframes flowz-lamp-c {
-  from { opacity: .28; }
-  to   { opacity: .88; }
-}
-.flowz-lamp--d {
-  left: 470px; top: 128px;
-  background: #ffb800;
-  box-shadow: 0 0 6px rgba(255, 184, 0, .8);
-  animation: flowz-lamp-d 4.8s ease-in-out .4s infinite alternate;
-}
-@keyframes flowz-lamp-d {
-  from { opacity: .85; }
-  to   { opacity: .30; }
+.tech-el--club[data-fx-bound="1"] .tech-logo {
+  animation: fx-fy-flash 12s linear infinite;
+  animation-delay: var(--fx-d, 0s);
 }
 
-/* ── 减少动态：静态走线 / 过孔 / 板边框保留，电子与呼吸动效停 ── */
+/* ② 风扇：被电流击中时 1.2 秒扫一圈（原速 16s 一圈），叠加在内层匀速旋转之上 */
+@keyframes fx-fan-boost {
+  0%       { transform: translateZ(4.8px) rotate(0deg); }
+  6.5%     { transform: translateZ(4.8px) rotate(360deg); }
+  100%     { transform: translateZ(4.8px) rotate(360deg); }
+}
+.hwz-fan[data-fx-bound="1"] .hwz-fan__rotor-wrap {
+  animation: fx-fan-boost 12s linear infinite;
+  animation-delay: var(--fx-d, 0s);
+}
+
+/* ③ 风扇外框：茶金光环闪一次 */
+@keyframes fx-fan-ring {
+  0%    { box-shadow: 0 0 0 0 rgba(255,206,138,0); }
+  1.4%  { box-shadow: 0 0 0 2px rgba(255,206,138,.85), 0 0 26px rgba(255,206,138,.65); }
+  4.2%  { box-shadow: 0 0 0 1px rgba(0,240,255,.55), 0 0 18px rgba(0,240,255,.45); }
+  9%, 100% { box-shadow: 0 0 0 0 rgba(255,206,138,0); }
+}
+.hwz-fan[data-fx-bound="1"] .hwz-fan__shroud {
+  animation: fx-fan-ring 12s linear infinite;
+  animation-delay: var(--fx-d, 0s);
+}
+
+/* ④ 内存 / 硬盘：抬起来再落回去 */
+@keyframes fx-lift-back {
+  0%       { transform: translate3d(0, 0, 0) rotateX(0deg); }
+  1.4%     { transform: translate3d(0, -4px, 0) rotateX(-7deg); }
+  3.4%     { transform: translate3d(0, -4px, 0) rotateX(-7deg); }
+  5.6%     { transform: translate3d(0, 1px, 0) rotateX(1.5deg); }
+  8.5%, 100% { transform: translate3d(0, 0, 0) rotateX(0deg); }
+}
+.stz-ram[data-fx-bound="1"],
+.stz-ssd[data-fx-bound="1"] {
+  transform-origin: 50% 100%;
+  animation: fx-lift-back 12s cubic-bezier(.3, .9, .4, 1) infinite;
+  animation-delay: var(--fx-d, 0s);
+}
+
+/* ⑤ SATA / 螺柱：火花一闪 */
+@keyframes fx-spark {
+  0%    { box-shadow: 0 0 0 0 rgba(255,206,138,0); }
+  1.2%  { box-shadow: 0 0 0 1px rgba(255,206,138,.90), 0 0 14px rgba(255,206,138,.70); }
+  6%, 100% { box-shadow: 0 0 0 0 rgba(255,206,138,0); }
+}
+.stz-sata[data-fx-bound="1"],
+.stz-stud[data-fx-bound="1"],
+.hwz-stud[data-fx-bound="1"] {
+  animation: fx-spark 12s linear infinite;
+  animation-delay: var(--fx-d, 0s);
+}
+
+/* ⑥ TECH-ID 字块：编号座被点亮时轻微上浮 */
+@keyframes fx-id-pulse {
+  0%    { transform: translate3d(0, 0, 0); }
+  1.6%  { transform: translate3d(0, -2px, 0); }
+  6%, 100% { transform: translate3d(0, 0, 0); }
+}
+.tech-el--no[data-fx-bound="1"] {
+  animation: fx-id-pulse 12s ease-out infinite;
+  animation-delay: var(--fx-d, 0s);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .flowz-e,
-  .flowz-edge,
-  .flowz-lamp {
-    animation: none;
+  [data-fx-bound="1"] *,
+  [data-fx-bound="1"] {
+    animation: none !important;
   }
-  .flowz-e { display: none; }
-  .flowz-edge { opacity: .4; }
-  .flowz-lamp { opacity: .35; }
 }
 /* ===== 集成校准层 ===== */
 /* 集成校准层：只放「跨片段对位」的微调，必须在 hwz- / stz- / flowz- 之后加载。
