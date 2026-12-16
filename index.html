@@ -13,7 +13,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>飞扬大修</title>
   <link rel="stylesheet" href="assets/notyf.min.css">
-  <link rel="stylesheet" href="assets/app.css?v=20261216f">
+  <link rel="stylesheet" href="assets/app.css?v=20261216h">
   <!-- 2026-12-15 响应式补丁：只追加覆盖规则，不动 app.css 本体；删掉这一行即可整体回滚 -->
   <link rel="stylesheet" href="assets/app-responsive.css?v=20261215g">
   <style id="fy-login-skin">
@@ -535,6 +535,36 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   <script src="assets/qr.js"></script>
   <script src="assets/workflow.js?v=20261216c"></script>
   <script src="assets/jsqr.min.js?v=20261115d"></script>
-  <script src="assets/vue-app.js?v=20261216i"></script>
-</body>
+  <script src="assets/vue-app.js?v=20261216l"></script>
+<script>
+(function(){
+  var seen = typeof WeakSet === 'function' ? new WeakSet() : null;
+  function apply(el){
+    var w = el.clientWidth - 20;
+    if (w <= 0) return;
+    var k = Math.round(Math.min(1, Math.max(0.3, w / 720)) * 1000) / 1000;
+    if (el.__k !== k) { el.__k = k; el.style.setProperty('--plate-k', String(k)); }
+  }
+  var ro = window.ResizeObserver ? new ResizeObserver(function(es){
+    for (var i = 0; i < es.length; i++) apply(es[i].target);
+  }) : null;
+  function scan(){
+    var list = document.querySelectorAll('.tech-plate-stage');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (seen && seen.has(el)) continue;
+      if (seen) seen.add(el);
+      apply(el);
+      if (ro) ro.observe(el);
+    }
+  }
+  window.addEventListener('resize', function(){
+    var list = document.querySelectorAll('.tech-plate-stage');
+    for (var i = 0; i < list.length; i++) apply(list[i]);
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+  scan();
+  if (window.MutationObserver) new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+})();
+</script></body>
 </html>
