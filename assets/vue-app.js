@@ -298,6 +298,21 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     window.location.hash = target;
   }
 
+  // 主站扫码令牌的暂存位（2026-12-16 技术员自动登录）：
+  // 只在扫码 exchange 拿到 access_token 时写入，供技术员页在同一标签页内复用换技术员会话；
+  // 不落 localStorage、不写 cookie，避免跨标签页或长期留存。
+  const MAIN_TOKEN_KEY = 'fy-main-token';
+  function readMainToken() {
+    try { return sessionStorage.getItem(MAIN_TOKEN_KEY) || ''; } catch (err) { return ''; }
+  }
+  function writeMainToken(token) {
+    const value = String(token || '').trim();
+    try {
+      if (value) sessionStorage.setItem(MAIN_TOKEN_KEY, value);
+      else sessionStorage.removeItem(MAIN_TOKEN_KEY);
+    } catch (err) {}
+  }
+
   // 2026-12-15 落点规则：只有 role=admin 进四入口主页面 #/hub。
   // 其余账号按实际身份直接落自己的页面，页面顶栏再用「切换身份」去别的页面。
   // 技术员与干事互不越界——没有干事 role 的账号不会拿到干事入口。
@@ -995,6 +1010,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       // 令牌不换、uid 也不由前端给——uid 永远是后端拿这个令牌去 getSelf 自己取的。
       async exchange(token) {
         this.accessToken = token || '';
+        // 扫码拿到令牌即暂存：后续技术员页在同标签页内可凭它再换一次技术员会话，不必重扫
+        writeMainToken(this.accessToken);
         this.phase = 'done';
         const data = await api('fusion.staff.sso', {
           access_token: this.accessToken,
@@ -1011,6 +1028,19 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           this.phase = 'error';
           this.message = data.message || '该飞扬账号未开通大修权限';
           return;
+        }
+        // 2026-12-16：fusion.staff.sso 只在技术员已入册（source_table=fy_users 且 status=active）时建技术员会话；
+        // 未入册的 fy_users 账号会落到机主分支（success + data.owner）。这里按刷新后的真实会话判断：
+        // 既不是干事、也不是技术员（机主身份）时，追加一次技术员自动登录尝试；命中落 /tech，
+        // 不命中则维持原有落点——机主扫码仍进 /owner，这一分支不能被吞掉。
+        const authState = await refreshAuthState();
+        if (!authState?.staff && !authState?.technician) {
+          const auto = await api('technician.auto_login', { token: this.accessToken });
+          if (auto.success) {
+            await refreshAuthState();
+            setTimeout(() => go('/tech'), 300);
+            return;
+          }
         }
         await this.enterByLanding(data.data);
       },
@@ -2616,7 +2646,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         evidenceBusy: false,
         evidenceResult: '',
         pendingStartOrder: null,
-        newOrderFlash: false
+        newOrderFlash: false,
+        autoLoginBusy: false
       };
     },
     computed: {
@@ -2639,6 +2670,32 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       }
     },
     methods: {
+      // 2026-12-16 技术员自动登录：守卫放行后，页内拿会话暂存的主站令牌再换一次技术员会话。
+      // 令牌只来自扫码 exchange 写入的 sessionStorage；autoLoginBusy 防 mounted 与 watch 并发重复提交。
+      // 成功后令牌保留在 sessionStorage（同标签页刷新不再重扫），unmount 不清；失败或无令牌一律回登录页，
+      // 不白屏、不死循环——回登录页后令牌虽在，但守卫只在进 /tech 时放行，不会在这里反复自动重试。
+      async autoLoginOnce() {
+        if (this.autoLoginBusy) return;
+        const token = readMainToken();
+        if (!token) {
+          go('/cloud-login', true);
+          return;
+        }
+        this.autoLoginBusy = true;
+        try {
+          const data = await api('technician.auto_login', { token });
+          if (data.success) {
+            await refreshAuthState();
+            // technician prop 刷新后 watch 会触发 activate()，这里不再手动 activate
+          } else {
+            go('/cloud-login', true);
+          }
+        } catch (err) {
+          go('/cloud-login', true);
+        } finally {
+          this.autoLoginBusy = false;
+        }
+      },
       serviceTypes,
       statusLabel,
       ownerLine,
@@ -3029,6 +3086,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     async mounted() {
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
       window.addEventListener('focus', this.handleWindowFocus);
+      // 没有技术员会话且不是 admin 视角：先拿暂存令牌自动登录一次；失败或无令牌会被带回登录页。
+      // adminView 不介入自动登录，保留「当前账号不是技术员」卡片。
+      if (!this.technician && !this.adminView) {
+        await this.autoLoginOnce();
+      }
       await this.activate();
     },
     watch: {
@@ -4353,9 +4415,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           go(landingFor(this.auth), true);
           return;
         }
-        // 技术员未登录：不再停在页内口令表单，统一落到强制登录页
+        // 技术员未登录：若会话内还留有扫码令牌，先放行挂载技术员页，由页内 autoLoginOnce() 再试一次，
+        // 避免守卫先踢登录页、页内又想拉回 /tech 的互踢；没有令牌才统一落到强制登录页。
+        // 匿名已被上面的总闸拦住；admin 无技术员会话仍走「当前账号不是技术员」卡片，不在此跳。
         if (this.route.page === 'tech' && !this.auth.technician && this.auth.staff?.role !== 'admin') {
-          go('/cloud-login', true);
+          if (!readMainToken()) go('/cloud-login', true);
           return;
         }
       }
