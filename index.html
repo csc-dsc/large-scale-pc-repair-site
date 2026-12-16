@@ -13,7 +13,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>飞扬大修</title>
   <link rel="stylesheet" href="assets/notyf.min.css">
-  <link rel="stylesheet" href="assets/app.css?v=20261216k">
+  <link rel="stylesheet" href="assets/app.css?v=20261216l">
   <!-- 2026-12-15 响应式补丁：只追加覆盖规则，不动 app.css 本体；删掉这一行即可整体回滚 -->
   <link rel="stylesheet" href="assets/app-responsive.css?v=20261215g">
   <style id="fy-login-skin">
@@ -535,7 +535,7 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   <script src="assets/qr.js"></script>
   <script src="assets/workflow.js?v=20261216c"></script>
   <script src="assets/jsqr.min.js?v=20261115d"></script>
-  <script src="assets/vue-app.js?v=20261216q"></script>
+  <script src="assets/vue-app.js?v=20261216r"></script>
 <script>
 (function(){
   var seen = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -569,6 +569,52 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
   scan();
   if (window.MutationObserver) new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+})();
+
+/* 视差兜底：只在「精细指针 + 原生链路没有输出 --tx」时接管。
+   只写 --tx/--ty（±10px），绝不碰 --rx/--ry，不改变旋转与拖拽的任何行为；
+   触摸/粗指针设备直接返回，保持原有「触屏不做视差」的语义。 */
+(function(){
+  if (!window.matchMedia) return;
+  if (!window.matchMedia('(pointer: fine)').matches) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var active = false, probing = false, raf = 0, tx = 0, ty = 0, gx = 0, gy = 0;
+  function plateEl(){ return document.querySelector('.tech-plate'); }
+  function stageEl(){ return document.querySelector('.tech-plate-stage'); }
+  function step(){
+    raf = 0;
+    var p = plateEl(); if (!p) return;
+    tx += (gx - tx) * 0.12; ty += (gy - ty) * 0.12;
+    p.style.setProperty('--tx', tx.toFixed(2) + 'px');
+    p.style.setProperty('--ty', ty.toFixed(2) + 'px');
+    if (Math.abs(gx - tx) > 0.05 || Math.abs(gy - ty) > 0.06) raf = window.requestAnimationFrame(step);
+  }
+  document.addEventListener('pointermove', function(e){
+    var s = stageEl(); if (!s) return;
+    var r = s.getBoundingClientRect(); if (!r.width) return;
+    var inside = e.clientX >= r.left - 40 && e.clientX <= r.right + 40 && e.clientY >= r.top - 40 && e.clientY <= r.bottom + 40;
+    if (!inside) { if (active) { gx = 0; gy = 0; if (!raf) raf = window.requestAnimationFrame(step); } return; }
+    var nx = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2)));
+    var ny = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / (r.height / 2)));
+    if (!active) {
+      if (probing) return;
+      probing = true;
+      (function(cx, cy){
+        setTimeout(function(){
+          probing = false;
+          var p = plateEl();
+          var v = p ? parseFloat(p.style.getPropertyValue('--tx') || '0') : 0;
+          if (Math.abs(v) < 0.5 && Math.abs(cx) > 0.3) {
+            active = true; gx = -cx * 10; gy = -cy * 10;
+            if (!raf) raf = window.requestAnimationFrame(step);
+          }
+        }, 500);
+      })(nx, ny);
+      return;
+    }
+    gx = -nx * 10; gy = -ny * 10;
+    if (!raf) raf = window.requestAnimationFrame(step);
+  }, { passive: true });
 })();
 </script></body>
 </html>
