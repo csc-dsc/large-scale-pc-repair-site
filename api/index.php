@@ -38,6 +38,7 @@ try {
         'staff.logout' => fdx_route_staff_logout(),
         'fusion.staff.login' => fdx_fusion_staff_login(),
         'fusion.staff.shift_login' => fdx_fusion_shift_login(),
+        'fusion.staff.duty_verify' => fdx_fusion_duty_verify(),
         'fusion.staff.change_password' => fdx_fusion_staff_change_password(),
         'fusion.staff.sso' => fdx_fusion_staff_sso(),
         'fusion.duty_roster.list' => fdx_fusion_duty_roster_list(),
