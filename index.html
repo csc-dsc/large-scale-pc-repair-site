@@ -13,7 +13,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>飞扬大修</title>
   <link rel="stylesheet" href="assets/notyf.min.css">
-  <link rel="stylesheet" href="assets/app.css?v=20261216i">
+  <link rel="stylesheet" href="assets/app.css?v=20261216j">
   <!-- 2026-12-15 响应式补丁：只追加覆盖规则，不动 app.css 本体；删掉这一行即可整体回滚 -->
   <link rel="stylesheet" href="assets/app-responsive.css?v=20261215g">
   <style id="fy-login-skin">
@@ -535,7 +535,7 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   <script src="assets/qr.js"></script>
   <script src="assets/workflow.js?v=20261216c"></script>
   <script src="assets/jsqr.min.js?v=20261115d"></script>
-  <script src="assets/vue-app.js?v=20261216n"></script>
+  <script src="assets/vue-app.js?v=20261216p"></script>
 <script>
 (function(){
   var seen = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -561,6 +561,10 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   window.addEventListener('resize', function(){
     var list = document.querySelectorAll('.tech-plate-stage');
     for (var i = 0; i < list.length; i++) apply(list[i]);
+    if (window.requestAnimationFrame) requestAnimationFrame(function(){
+      var l = document.querySelectorAll('.tech-plate-stage');
+      for (var j = 0; j < l.length; j++) apply(l[j]);
+    });
   });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
   scan();
