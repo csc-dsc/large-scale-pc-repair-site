@@ -3631,9 +3631,9 @@ button.admin-row-main.is-pressing {
 }
 .stz-rslot__clip {
   position: absolute;
-  top: -4px;
+  top: -26px;
   width: 8px;
-  height: 16px;
+  height: 28px;
   transform-style: preserve-3d;
   background: linear-gradient(180deg, #334244 0%, #162020 100%);
   border: 1px solid rgba(214, 163, 89, .50);
@@ -3832,10 +3832,10 @@ button.admin-row-main.is-pressing {
   width: 58px;
   height: 26px;
   border-radius: 2px;
-  background: linear-gradient(160deg, #33543f 0%, #244232 100%);
+  background: linear-gradient(160deg, #5d6f72 0%, #3d4d50 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(214, 163, 89, .22),
-    inset 0 1px 0 rgba(255, 255, 255, .12);
+    inset 0 0 0 1px rgba(232, 242, 255, .22),
+    inset 0 1px 0 rgba(255, 255, 255, .14);
 }
 .stz-wifi__shield::before,
 .stz-wifi__shield::after {
@@ -3844,7 +3844,7 @@ button.admin-row-main.is-pressing {
   top: 5px;
   bottom: 5px;
   width: 1px;
-  background: rgba(0, 0, 0, .35);
+  background: rgba(20, 30, 32, .45);
 }
 .stz-wifi__shield::before { left: 18px; }
 .stz-wifi__shield::after { left: 34px; }
@@ -4119,7 +4119,7 @@ button.admin-row-main.is-pressing {
 .stz-silk--ram  { left: 30px;  top: 48px; }
 .stz-silk--wifi { left: 126px; top: 119px; }
 .stz-silk--keym { left: 182px; top: 119px; }
-.stz-silk--ssd  { left: 424px; top: 140px; }
+.stz-silk--ssd  { left: 424px; top: 136px; }
 .stz-silk--m2   { left: 230px; top: 60px; }
 /* ===== 电子流 / 斜向流光（子 agent 交付，flowz- 前缀）===== */
 /* ── flowz 四格贴面层 ─────────────────────────────────────────
