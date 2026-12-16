@@ -616,8 +616,24 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     `
   };
 
+  // 2026-12-16 工牌字块：一条信息＝一枚立在板上的实心块。
+  // 盒子尺寸就是文字包边尺寸；顶面 .tech-el__cap 承字并抬到 --el-z，
+  // 四片侧壁从板面 0 顶到 --el-z，侧视看到「铜脚 → 块身 → 字」的连续连接，不是悬空面板。
+  const TechEl = {
+    template: `
+      <div class="tech-el">
+        <span class="tech-el__cap"><slot></slot></span>
+        <span class="tech-el__wall is-t"></span>
+        <span class="tech-el__wall is-b"></span>
+        <span class="tech-el__wall is-l"></span>
+        <span class="tech-el__wall is-r"></span>
+        <span class="tech-el__foot"><i></i><i></i><i></i></span>
+      </div>
+    `
+  };
+
   const HomePage = {
-    components: { Topbar },
+    components: { Topbar, TechEl },
     computed: {
       techEntryHref() {
         return wechatStartHref();
@@ -3426,97 +3442,337 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <span class="tech-plate-tick is-bl" aria-hidden="true"></span>
             <span class="tech-plate-tick is-br" aria-hidden="true"></span>
             <div class="tech-plate-float">
+              <div class="tech-plate-sizer">
+                <div class="tech-plate-scale">
               <header class="tech-plate" ref="techPlate" :class="{ 'is-dragging': plateDragging }">
-                <span class="tech-plate__wall is-left" aria-hidden="true"></span>
-                <span class="tech-plate__wall is-right" aria-hidden="true"></span>
-                <span class="tech-plate__wall is-bottom-l" aria-hidden="true"></span>
-                <span class="tech-plate__wall is-bottom-r" aria-hidden="true"></span>
-                <span class="tech-plate__wall is-top" aria-hidden="true"></span>
-                <div class="tech-face is-front">
-                  <div class="tech-face__skin" aria-hidden="true">
-                    <span class="tech-face__rim"></span>
-                    <span class="tech-face__fill"></span>
-                    <div class="tech-face__grid"></div>
-                    <div class="tech-face__scan"><i></i></div>
-                    <div class="pcb">
-                      <span class="pcb__frame"></span>
-                      <span class="pcb__silk is-a">FY-TECH · REV.2</span>
-                      <span class="pcb__trace is-a"></span>
-                      <span class="pcb__trace is-b"></span>
-                      <span class="pcb__pad is-a"></span>
-                      <span class="pcb__pad is-b"></span>
-                      <span class="pcb__finger"></span>
-                      <span class="pcb__hole is-tl"></span>
-                      <span class="pcb__hole is-tr"></span>
-                      <span class="pcb__hole is-bl"></span>
-                      <span class="pcb__hole is-br"></span>
-                    </div>
+                <!-- A 身份区 0,0,232,392 -->
+                <div class="sb is-a">
+                  <div class="sb-top">
+                    <span class="fn is-t"></span>
+                    <span class="fn is-l"></span>
+                    <span class="hole" style="left:9px;top:9px"></span>
+                    <span class="hole" style="left:9px;top:370px"></span>
+                    <span class="trace" style="left:20px;top:56px;width:180px"></span>
+                    <span class="trace is-v" style="left:222px;top:64px;bottom:150px"></span>
+                    <span class="silk" style="left:16px;top:342px">FY-TECH · REV.2</span>
+                    <span class="silk" style="left:16px;top:356px;opacity:.6">PCB 4-LAYER · 1.6mm</span>
+                    <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN 0521</b><em>VOID IF BROKEN</em></span>
+                    <tech-el class="tech-el--club"><img class="tech-logo" src="assets/feiyang-logo.png" alt=""><span class="tech-club">飞扬俱乐部</span></tech-el>
+                    <tech-el class="tech-el--role">// 技 术 员</tech-el>
+                    <tech-el class="tech-el--name">{{ technician.display_name }}</tech-el>
+                    <tech-el class="tech-el--campus"><span class="k">校区</span><span class="v">{{ technician.campus || '—' }}</span></tech-el>
+                    <tech-el class="tech-el--act"><span class="k">场次</span><span class="v">{{ activityName }}</span></tech-el>
+                    <span class="pad" style="left:186px;top:322px"></span>
+                    <span class="pad" style="left:206px;top:322px"></span>
+                    <span class="pad" style="left:186px;top:336px"></span>
+                    <span class="pad" style="left:206px;top:336px"></span>
+                    <span class="dmat" aria-hidden="true"></span>
+                    <span class="silk" style="left:64px;top:304px">SN 0521</span>
+                    <span class="silk" style="left:64px;top:316px">JJ CAMPUS</span>
                   </div>
-                  <div class="tech-chip" aria-hidden="true">
-                    <div class="tech-chip__side tech-chip__side--left"></div>
-                    <div class="tech-chip__side tech-chip__side--right"></div>
-                    <div class="tech-chip__side tech-chip__side--back"></div>
-                    <div class="tech-chip__side tech-chip__side--front"></div>
-                    <div class="tech-chip__top"><i></i><b>FY-MCU<br>BATCH 2026</b></div>
-                    <div class="tech-pins tech-pins--left" aria-hidden="true">
-                      <span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span>
-                    </div>
-                    <div class="tech-pins tech-pins--right" aria-hidden="true">
-                      <span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span><span class="tech-pin"></span>
-                    </div>
-                  </div>
-                  <div class="tech-fy" aria-hidden="true">
-                    <i class="tech-fy__core">FY</i>
-                    <span class="tech-fy__cap"><span class="tech-glitch">FY</span></span>
-                  </div>
-                  <div class="tech-plate__body">
-                    <div class="tech-plate__stack">
-                      <div class="tech-el tech-el--club tech-el--smd">
-                        <img class="tech-plate__logo" src="assets/feiyang-logo.png" alt="飞扬俱乐部">
-                        <span class="tech-plate__club">飞扬俱乐部</span>
-                      </div>
-                      <span class="tech-el tech-el--role tech-el--smd">// 技 术 员</span>
-                      <div class="tech-el tech-el--name tech-el--pillar">{{ technician.display_name }}</div>
-                      <div class="tech-el tech-el--campus tech-el--smd">
-                        <span class="k">校区</span>
-                        <span class="v">{{ technician.campus || '—' }}</span>
-                      </div>
-                    </div>
-                    <div class="tech-plate__rail">
-                      <div class="tech-el tech-el--act tech-el--smd">
-                        <span class="k">场次</span>
-                        <span class="v">{{ activityName }}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="tech-plate__serialbar">
-                    <span class="tech-el tech-el--cert tech-el--smd">// CERT</span>
-                    <span class="tech-el tech-el--no tech-el--pillar"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></span>
-                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
                 </div>
-                <div class="tech-face is-back" aria-hidden="true">
-                  <div class="tech-face__skin">
-                    <span class="tech-face__rim"></span>
-                    <span class="tech-face__fill"></span>
-                    <div class="tech-face__grid"></div>
-                    <div class="pcb">
-                      <span class="pcb__frame"></span>
-                      <span class="pcb__hole is-tl"></span>
-                      <span class="pcb__hole is-tr"></span>
-                      <span class="pcb__hole is-bl"></span>
-                      <span class="pcb__hole is-br"></span>
+
+                <!-- B 逻辑区 232,0,224,250 -->
+                <div class="sb is-b">
+                  <div class="sb-top">
+                    <span class="fn is-t"></span>
+                    <span class="trace" style="left:14px;top:112px;width:196px"></span>
+                    <span class="trace is-v" style="left:14px;top:20px;height:92px"></span>
+                    <span class="silk" style="left:14px;top:234px">REV.2</span>
+                    <div class="chip" aria-hidden="true">
+                      <div class="chip__side is-l"></div>
+                      <div class="chip__side is-r"></div>
+                      <div class="chip__side is-t"></div>
+                      <div class="chip__side is-b"></div>
+                      <div class="chip__top"><i></i><b>FY-MCU</b><s>BATCH 2026</s></div>
+                      <div class="chip-pins is-l"><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span></div>
+                      <div class="chip-pins is-r"><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span></div>
                     </div>
+                    <tech-el class="tech-el--cert">// CERT</tech-el>
+                    <tech-el class="tech-el--no"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></tech-el>
+                    <span class="coin" aria-hidden="true"></span>
+                    <span class="silk is-coin">CR2032 · CMOS</span>
                   </div>
-                  <div class="tech-back">
-                    <p class="tech-back__mark">技术员</p>
-                    <span class="tech-back__code">// FY-TECH · STAFF ONLY</span>
-                    <div class="tech-back__serial">
-                      <span>{{ techNo }}</span>
-                      <span>FEIYANG REV.2</span>
-                    </div>
-                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
                 </div>
+
+                <!-- C 散热区 456,12,264,238 -->
+                <div class="sb is-c">
+                  <div class="sb-top">
+                    <span class="fn is-t"></span>
+                    <span class="fn is-r"></span>
+                    <span class="hole" style="left:250px;top:8px"></span>
+                    <span class="hole" style="left:250px;top:222px"></span>
+<div class="hwz-zone" aria-hidden="true">
+
+  
+  <div class="hwz-fan hwz-fan--a">
+    <span class="hwz-fan__shroud"></span>
+    <span class="hwz-fan__rotor"></span>
+    <span class="hwz-fan__hub"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--a1"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--a2"></span>
+    <span class="hwz-fan__outlet hwz-fan__outlet--left"></span>
+  </div>
+  <div class="hwz-fan hwz-fan--b">
+    <span class="hwz-fan__shroud"></span>
+    <span class="hwz-fan__rotor"></span>
+    <span class="hwz-fan__hub"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--b1"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--b2"></span>
+    <span class="hwz-fan__outlet hwz-fan__outlet--right"></span>
+  </div>
+
+  
+  <div class="hwz-vapor">
+    <span class="hwz-vapor__plate"></span>
+    <span class="hwz-vapor__pipe hwz-vapor__pipe--a"></span>
+    <span class="hwz-vapor__pipe hwz-vapor__pipe--b"></span>
+  </div>
+
+  
+  <div class="hwz-grille">
+    <span class="hwz-grille__slats"></span>
+  </div>
+
+  
+  <span class="hwz-stud hwz-stud--tl"></span>
+  <span class="hwz-stud hwz-stud--tr"></span>
+  <span class="hwz-stud hwz-stud--bl"></span>
+  <span class="hwz-stud hwz-stud--br"></span>
+
+</div>
+                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
+                </div>
+
+                <!-- D 存储区 232,250,488,155 -->
+                <div class="sb is-d">
+                  <div class="sb-top">
+                    <span class="fn is-r"></span>
+                    <span class="fn is-b"></span>
+                    <span class="hole" style="left:466px;top:140px"></span>
+<div class="stz-d" aria-hidden="true">
+
+  
+  <div class="stz-rslot">
+    <span class="stz-rslot__clip stz-rslot__clip--l"></span>
+    <span class="stz-rslot__clip stz-rslot__clip--r"></span>
+  </div>
+  <div class="stz-ram">
+    <span class="stz-ram__wall stz-ram__wall--b"></span>
+    <span class="stz-ram__wall stz-ram__wall--l"></span>
+    <span class="stz-ram__wall stz-ram__wall--r"></span>
+    <span class="stz-ram__wall stz-ram__wall--f"></span>
+    <span class="stz-ram__top">
+      <span class="stz-chip stz-ram__chip stz-ram__chip--a">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ram__chip stz-ram__chip--b">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ram__chip stz-ram__chip--c">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ram__chip stz-ram__chip--d">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-ram__fingers stz-ram__fingers--a"></span>
+      <span class="stz-ram__fingers stz-ram__fingers--b"></span>
+    </span>
+  </div>
+
+  
+  <div class="stz-wslot"></div>
+  <div class="stz-wifi">
+    <span class="stz-wifi__wall stz-wifi__wall--b"></span>
+    <span class="stz-wifi__wall stz-wifi__wall--l"></span>
+    <span class="stz-wifi__wall stz-wifi__wall--r"></span>
+    <span class="stz-wifi__wall stz-wifi__wall--f"></span>
+    <span class="stz-wifi__top">
+      <span class="stz-wifi__shield">
+        <span class="stz-chip stz-wifi__chip stz-wifi__chip--main">
+          <span class="stz-chip__wall stz-chip__wall--b"></span>
+          <span class="stz-chip__wall stz-chip__wall--l"></span>
+          <span class="stz-chip__wall stz-chip__wall--f"></span>
+          <span class="stz-chip__top"></span>
+        </span>
+      </span>
+      <span class="stz-wifi__xtal"></span>
+      <span class="stz-wifi__pad"></span>
+      <span class="stz-wifi__fingers stz-wifi__fingers--a"></span>
+      <span class="stz-wifi__fingers stz-wifi__fingers--b"></span>
+      <span class="stz-wifi__screw"></span>
+    </span>
+  </div>
+  <span class="stz-trace stz-trace--a">
+    <span class="stz-trace__pad"></span>
+  </span>
+  <span class="stz-trace stz-trace--b">
+    <span class="stz-trace__pad"></span>
+  </span>
+
+  
+  <div class="stz-sslot"></div>
+  <div class="stz-ssd">
+    <span class="stz-ssd__wall stz-ssd__wall--b"></span>
+    <span class="stz-ssd__wall stz-ssd__wall--l"></span>
+    <span class="stz-ssd__wall stz-ssd__wall--r"></span>
+    <span class="stz-ssd__wall stz-ssd__wall--f"></span>
+    <span class="stz-ssd__top">
+      <span class="stz-ssd__fingers stz-ssd__fingers--a"></span>
+      <span class="stz-ssd__fingers stz-ssd__fingers--b"></span>
+      <span class="stz-chip stz-ssd__chip stz-ssd__chip--main">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"><i></i></span>
+      </span>
+      <span class="stz-chip stz-ssd__chip stz-ssd__chip--n1">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ssd__chip stz-ssd__chip--n2">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-ssd__hole"></span>
+      <b class="stz-ssd__mark">FY-SSD 512G</b>
+    </span>
+  </div>
+
+  
+  <div class="stz-stud stz-stud--a">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+  <div class="stz-stud stz-stud--b">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+  <div class="stz-stud stz-stud--c">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+  <div class="stz-stud stz-stud--d">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+
+  
+  <span class="stz-silk stz-silk--ram">DDR5-4800</span>
+  <span class="stz-silk stz-silk--wifi">M.2_1</span>
+  <span class="stz-silk stz-silk--keym">KEY M</span>
+  <span class="stz-silk stz-silk--ssd">2280</span>
+  <span class="stz-silk stz-silk--m2">M2</span>
+</div>
+                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
+                </div>
+<div class="flowz flowz--a" aria-hidden="true">
+  <div class="flowz-sweep">
+    <i class="flowz-sweep__band flowz-sweep__band--a"></i>
+  </div>
+  <div class="flowz-traces">
+    <span class="flowz-trace flowz-trace--a">
+      <span class="flowz-trace__line"></span>
+      <span class="flowz-trace__dot"></span>
+    </span>
+  </div>
+  <div class="flowz-edge"></div>
+  <span class="flowz-lamp flowz-lamp--a"></span>
+</div>
+
+
+<div class="flowz flowz--b" aria-hidden="true">
+  <div class="flowz-sweep">
+    <i class="flowz-sweep__band flowz-sweep__band--b"></i>
+  </div>
+  <div class="flowz-traces">
+    <span class="flowz-trace flowz-trace--b">
+      <span class="flowz-trace__line"></span>
+      <span class="flowz-trace__dot"></span>
+    </span>
+  </div>
+  <div class="flowz-edge"></div>
+  <span class="flowz-lamp flowz-lamp--b"></span>
+</div>
+
+
+<div class="flowz flowz--c" aria-hidden="true">
+  <div class="flowz-sweep">
+    <i class="flowz-sweep__band flowz-sweep__band--c"></i>
+  </div>
+  <div class="flowz-traces">
+    <span class="flowz-trace flowz-trace--c">
+      <span class="flowz-trace__line"></span>
+      <span class="flowz-trace__dot"></span>
+    </span>
+  </div>
+  <div class="flowz-edge"></div>
+  <span class="flowz-lamp flowz-lamp--c"></span>
+</div>
+
+
+<div class="flowz flowz--d" aria-hidden="true">
+  <div class="flowz-sweep">
+    <i class="flowz-sweep__band flowz-sweep__band--d"></i>
+  </div>
+  <div class="flowz-traces">
+    <span class="flowz-trace flowz-trace--d">
+      <span class="flowz-trace__line"></span>
+      <span class="flowz-trace__dot"></span>
+    </span>
+  </div>
+  <div class="flowz-edge"></div>
+  <span class="flowz-lamp flowz-lamp--d"></span>
+</div>
               </header>
+                </div>
+              </div>
+            </div>
+
             </div>
           </div>
           <div class="form-actions"><button class="button" type="button" @click="openScanner">扫二维码领取工单</button></div>
@@ -4835,5 +5091,5 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         <component v-if="pageComponent" :is="pageComponent" v-bind="pageProps" :key="route.slug + ':' + route.queryString"></component>
       </div>
     `
-  }).component('Topbar', Topbar).component('RoleSwitcher', RoleSwitcher).component('CurrentOrdersPanel', CurrentOrdersPanel).mount('#vueApp');
+  }).component('TechEl', TechEl).component('Topbar', Topbar).component('RoleSwitcher', RoleSwitcher).component('CurrentOrdersPanel', CurrentOrdersPanel).mount('#vueApp');
 })();
