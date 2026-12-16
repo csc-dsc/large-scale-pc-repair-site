@@ -4090,7 +4090,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         totalMatched: 0,
         truncated: false,
         openActionOrderId: null,
-        actionPopoverStyle: {}
+        actionPopoverStyle: {},
+        coverUploading: false
       };
     },
     computed: {
@@ -4146,6 +4147,47 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (this.q) params.set('q', this.q);
         if (this.orderNo) params.set('order_no', this.orderNo);
         return `api/index.php?${params.toString()}`;
+      },
+      pickCover() {
+        if (this.coverUploading) return;
+        const input = this.$refs.coverInput;
+        if (input) {
+          input.value = '';
+          input.click();
+        }
+      },
+      async uploadCover(e) {
+        const file = e.target && e.target.files && e.target.files[0];
+        if (!file || this.coverUploading) return;
+        const allowedTypes = ['image/jpeg', 'image/png'];
+        if (!allowedTypes.includes(file.type)) {
+          showGlobalMessage({ success: false, message: '封面仅支持 JPG/PNG 图片' });
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          showGlobalMessage({ success: false, message: '封面图片不能超过 5MB' });
+          return;
+        }
+        this.coverUploading = true;
+        try {
+          const fd = new FormData();
+          fd.append('activity_id', String(this.selectedActivityId));
+          fd.append('file', file);
+          const res = await fetch('api/index.php?route=activity.cover_upload', { method: 'POST', body: fd });
+          const text = await res.text();
+          let json = null;
+          try { json = text ? JSON.parse(text) : null; } catch (err) { json = null; }
+          if (json && json.success) {
+            showGlobalMessage({ success: true, message: '封面已更新，小程序活动页会显示' });
+            await this.load();
+          } else {
+            showGlobalMessage({ success: false, message: (json && json.message) || `上传失败：HTTP ${res.status}` });
+          }
+        } catch (err) {
+          showGlobalMessage({ success: false, message: err && err.message ? `网络请求失败：${err.message}` : '网络请求失败' });
+        } finally {
+          this.coverUploading = false;
+        }
       },
       activeFilterSummary() {
         const bits = [];
@@ -4455,7 +4497,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           </aside>
           <section class="admin-main">
             <section v-if="tab === 'orders'" class="admin-panel active">
-              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><a v-if="selectedActivityId && !trash" class="button" :href="batchCsvHref()">导出 CSV</a><a v-if="selectedActivityId && !trash" class="button" :href="batchExportHref()">批量导出工单</a><button class="button" type="button" @click="load">刷新</button></div></div>
+              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><button v-if="selectedActivityId && !trash" class="button" type="button" :disabled="coverUploading" @click="pickCover">{{ coverUploading ? '上传中…' : '上传封面' }}</button><input ref="coverInput" type="file" accept="image/jpeg,image/png" style="display:none" @change="uploadCover"><a v-if="selectedActivityId && !trash" class="button" :href="batchCsvHref()">导出 CSV</a><a v-if="selectedActivityId && !trash" class="button" :href="batchExportHref()">批量导出工单</a><button class="button" type="button" @click="load">刷新</button></div></div>
               <div class="admin-split">
                 <section class="admin-column">
                   <div class="subhead"><h2>活动</h2></div>

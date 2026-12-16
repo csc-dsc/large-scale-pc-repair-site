@@ -13,6 +13,7 @@ const FDX_TECH_PASSWORD_HASH = '$2y$10$REPLACE_WITH_YOUR_BCRYPT_HASH';
 
 const FDX_EVIDENCE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const FDX_EVIDENCE_MAX_VIDEO_BYTES = 320 * 1024 * 1024;
+const FDX_ACTIVITY_COVER_MAX_BYTES = 5 * 1024 * 1024;
 
 const FDX_EVIDENCE_NODES = [
     'intake' => ['roles' => ['admin', 'duty', 'intake'], 'technician' => false, 'statuses' => null, 'label' => '接机留证'],
@@ -44,6 +45,10 @@ try {
         'technician.orders' => fdx_route_technician_orders(),
         'activities.list' => fdx_route_activities_list(),
         'activity.current' => fdx_route_activity_current(),
+        // 2026-12-17 往期大修归档：匿名只读，只回设备与报修信息，不回机主/内部字段
+        'archive.activities' => fdx_route_archive_activities(),
+        'archive.orders' => fdx_route_archive_orders(),
+        'activity.cover_upload' => fdx_route_activity_cover_upload(),
         'activities.create' => fdx_route_activities_create(),
         'activities.set_current' => fdx_route_activities_set_current(),
         'activities.clear_current' => fdx_route_activities_clear_current(),
@@ -900,6 +905,213 @@ function fdx_route_activity_current(): never
     ]);
 }
 
+// 2026-12-17 往期大修归档（一）：活动清单 + 工单/完成数。
+// 匿名只读：活动名/日期/地点/数量为线下公开信息；SQL 显式选列，不回任何机主字段。
+function fdx_route_archive_activities(): never
+{
+    fdx_require_method('GET');
+    $stmt = fdx_db()->query("
+        SELECT a.id, a.name, a.activity_date, a.location, a.status, a.is_current, a.cover_url,
+               COUNT(o.id) AS order_count,
+               COALESCE(SUM(o.status = 'completed'), 0) AS completed_count
+        FROM fdx_activities a
+        LEFT JOIN fdx_orders o ON o.activity_id = a.id AND o.deleted_at IS NULL
+        GROUP BY a.id
+        HAVING order_count > 0 OR a.is_current = 1
+        ORDER BY a.activity_date DESC, a.id DESC
+    ");
+    $activities = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $activities[] = [
+            'id' => (int) $row['id'],
+            'name' => (string) $row['name'],
+            'activity_date' => (string) ($row['activity_date'] ?? ''),
+            'location' => (string) ($row['location'] ?? ''),
+            'status' => (string) $row['status'],
+            'is_current' => (int) $row['is_current'],
+            'cover_url' => fdx_activity_cover_absolute_url((string) ($row['cover_url'] ?? '')),
+            'order_count' => (int) $row['order_count'],
+            'completed_count' => (int) $row['completed_count'],
+        ];
+    }
+    fdx_json(true, ['activities' => $activities]);
+}
+
+/**
+ * 封面相对路径转当前请求 scheme+host 的绝对 https URL。
+ * 相对路径形如 /public/newrepair/uploads/covers/xxx.jpg；空串原样返回。
+ */
+function fdx_activity_cover_absolute_url(string $relative): string
+{
+    $relative = trim($relative);
+    if ($relative === '') {
+        return '';
+    }
+    $https = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $scheme = $https ? 'https' : 'http';
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    if ($host === '') {
+        $host = (string) fdx_config('site.host', 'focapi.feiyang.ac.cn');
+    }
+    $path = str_starts_with($relative, '/') ? $relative : '/' . $relative;
+    return $scheme . '://' . $host . $path;
+}
+
+// 2026-12-17 活动封面上传：仅管理员、仅 POST、multipart；JPEG/PNG ≤5MB，存 public 静态目录并写回活动记录。
+function fdx_route_activity_cover_upload(): never
+{
+    fdx_require_method('POST');
+    // 先鉴权：未登录一律 401，不泄露参数与文件细节
+    $staff = fdx_require_staff(['admin']);
+
+    $activityId = (int) ($_POST['activity_id'] ?? 0);
+    if ($activityId <= 0) {
+        fdx_json(false, null, '活动 ID 不正确', 422);
+    }
+
+    $pdo = fdx_db();
+    $stmt = $pdo->prepare('SELECT id, name, cover_url FROM fdx_activities WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $activityId]);
+    $activity = $stmt->fetch();
+    if (!$activity) {
+        fdx_json(false, null, '活动不存在', 404);
+    }
+
+    $file = $_FILES['file'] ?? $_FILES['cover'] ?? null;
+    if (!is_array($file)) {
+        fdx_json(false, null, '缺少上传文件', 422);
+    }
+    $errorCode = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($errorCode !== UPLOAD_ERR_OK) {
+        $message = ($errorCode === UPLOAD_ERR_INI_SIZE || $errorCode === UPLOAD_ERR_FORM_SIZE)
+            ? '文件超过服务器上传上限，请压缩后重试'
+            : '文件上传失败（错误码 ' . $errorCode . '）';
+        fdx_json(false, null, $message, 422);
+    }
+    $size = (int) ($file['size'] ?? 0);
+    if ($size <= 0) {
+        fdx_json(false, null, '文件内容为空', 422);
+    }
+    if ($size > FDX_ACTIVITY_COVER_MAX_BYTES) {
+        fdx_json(false, null, '封面图片不能超过 5MB', 422);
+    }
+
+    if (!class_exists('finfo')) {
+        throw new RuntimeException('服务器缺少 fileinfo 扩展，无法校验文件类型');
+    }
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = (string) $finfo->file((string) $file['tmp_name']);
+    $allowedMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png'];
+    if (!isset($allowedMimes[$mime])) {
+        fdx_json(false, null, '封面仅支持 JPG/PNG 图片', 422);
+    }
+    $extension = $allowedMimes[$mime];
+
+    $imageSize = @getimagesize((string) $file['tmp_name']);
+    if ($imageSize === false || (int) $imageSize[0] <= 0 || (int) $imageSize[1] <= 0) {
+        fdx_json(false, null, '文件不是有效的图片', 422);
+    }
+
+    $coversDir = __DIR__ . '/../uploads/covers';
+    if (!is_dir($coversDir) && !mkdir($coversDir, 0775, true) && !is_dir($coversDir)) {
+        throw new RuntimeException('封面目录创建失败');
+    }
+
+    $fileName = sprintf('activity-%d-%s.%s', $activityId, bin2hex(random_bytes(4)), $extension);
+    $targetPath = $coversDir . '/' . $fileName;
+    $tmpName = (string) $file['tmp_name'];
+    $moved = @move_uploaded_file($tmpName, $targetPath) || @rename($tmpName, $targetPath);
+    if (!$moved && !@copy($tmpName, $targetPath)) {
+        throw new RuntimeException('封面保存失败');
+    }
+    @chmod($targetPath, 0644);
+
+    $relativePath = '/public/newrepair/uploads/covers/' . $fileName;
+
+    // 清理本活动旧封面：只删 covers 目录内、文件名匹配规范的文件，杜绝路径穿越。
+    $oldCover = (string) ($activity['cover_url'] ?? '');
+    if ($oldCover !== '' && str_contains($oldCover, '/uploads/covers/')) {
+        $oldBase = basename($oldCover);
+        if (preg_match('/^activity-\d+-[0-9a-f]{8}\.(jpg|png)$/', $oldBase) === 1) {
+            $oldPath = $coversDir . '/' . $oldBase;
+            if (is_file($oldPath)) {
+                @unlink($oldPath);
+            }
+        }
+    }
+
+    $stmt = $pdo->prepare('UPDATE fdx_activities SET cover_url = :url WHERE id = :id');
+    $stmt->execute([':url' => $relativePath, ':id' => $activityId]);
+
+    fdx_audit('activity.cover_upload', 'activity:' . $activityId, [
+        'cover_url' => $relativePath,
+        'mime' => $mime,
+        'size' => $size,
+        'staff_id' => (int) $staff['id'],
+    ]);
+
+    fdx_json(true, [
+        'activity_id' => $activityId,
+        'cover_url' => fdx_activity_cover_absolute_url($relativePath),
+    ], '封面已更新');
+}
+
+// 2026-12-17 往期大修归档（二）：某场大修的工单，仅设备与报修信息。
+// 匿名只读；选列严格限定在公开字段，机主联系方式/学号/内部账号等一律不查出。
+function fdx_route_archive_orders(): never
+{
+    fdx_require_method('GET');
+    $activityId = (int) ($_GET['activity_id'] ?? 0);
+    if ($activityId <= 0) {
+        fdx_json(false, null, '活动 ID 不正确', 422);
+    }
+    $limit = min(500, max(1, (int) ($_GET['limit'] ?? 200)));
+
+    $activityStmt = fdx_db()->prepare("
+        SELECT id, name, activity_date, location
+        FROM fdx_activities
+        WHERE id = :activity_id
+    ");
+    $activityStmt->execute([':activity_id' => $activityId]);
+    $activity = $activityStmt->fetch(PDO::FETCH_ASSOC);
+    if ($activity === false) {
+        fdx_json(false, null, '活动不存在', 422);
+    }
+
+    $countStmt = fdx_db()->prepare("
+        SELECT COUNT(*) AS total, COALESCE(SUM(o.status = 'completed'), 0) AS completed
+        FROM fdx_orders o
+        WHERE o.activity_id = :activity_id AND o.deleted_at IS NULL
+    ");
+    $countStmt->execute([':activity_id' => $activityId]);
+    $countRow = $countStmt->fetch(PDO::FETCH_ASSOC);
+
+    $orderStmt = fdx_db()->prepare("
+        SELECT o.order_no, o.device_type, o.device_model, o.problem_description,
+               o.existing_damage, o.repair_notes, o.status, o.created_at, o.completed_at
+        FROM fdx_orders o
+        WHERE o.activity_id = :activity_id AND o.deleted_at IS NULL
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT " . $limit
+    );
+    $orderStmt->execute([':activity_id' => $activityId]);
+    $orders = $orderStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    fdx_json(true, [
+        'activity' => [
+            'id' => (int) $activity['id'],
+            'name' => (string) $activity['name'],
+            'activity_date' => (string) ($activity['activity_date'] ?? ''),
+            'location' => (string) ($activity['location'] ?? ''),
+        ],
+        'orders' => $orders,
+        'total' => (int) $countRow['total'],
+        'completed' => (int) $countRow['completed'],
+    ]);
+}
+
+    fdx_require_staff();
 function fdx_route_activities_create(): never
 {
     fdx_require_method('POST');
