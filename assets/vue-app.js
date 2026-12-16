@@ -3774,53 +3774,85 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                   <div class="sb-bot"></div>
                 </div>
 <div class="flowz flowz--a" aria-hidden="true">
-  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--a"></i></div>
-  <span class="flowz-net flowz-net--v flowz-net--a-br"></span>
-  <span class="flowz-net flowz-net--h flowz-net--a-bus"></span>
+  <svg class="flowz-svg" viewBox="0 0 232 392" preserveAspectRatio="none">
+    <defs>
+      <path id="fza1" d="M12 382 H150 V302 H218 V252"/>
+      <path id="fza2" d="M12 300 H96 V236"/>
+    </defs>
+    <use href="#fza1" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fza1" class="flowz-tr flowz-tr--core"/>
+    <use href="#fza2" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fza2" class="flowz-tr flowz-tr--core"/>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="7.4s" repeatCount="indefinite"><mpath href="#fza1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="7.4s" begin="-3.7s" repeatCount="indefinite"><mpath href="#fza1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="5.2s" begin="-1.1s" repeatCount="indefinite"><mpath href="#fza2"/></animateMotion></g>
+  </svg>
   <span class="flowz-via flowz-via--a1"></span>
   <span class="flowz-via flowz-via--a2"></span>
   <span class="flowz-via flowz-via--a3"></span>
-  <span class="flowz-electron flowz-electron--a1"></span>
-  <span class="flowz-electron flowz-electron--a2"></span>
   <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--a"></span>
 </div>
 
 
 <div class="flowz flowz--b" aria-hidden="true">
-  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--b"></i></div>
-  <span class="flowz-net flowz-net--v flowz-net--b-br"></span>
-  <span class="flowz-net flowz-net--h flowz-net--b-bus"></span>
+  <svg class="flowz-svg" viewBox="0 0 224 250" preserveAspectRatio="none">
+    <defs>
+      <path id="fzb1" d="M12 238 H192 V196 H120 V150"/>
+      <path id="fzb2" d="M12 120 H170 V78"/>
+    </defs>
+    <use href="#fzb1" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fzb1" class="flowz-tr flowz-tr--core"/>
+    <use href="#fzb2" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fzb2" class="flowz-tr flowz-tr--core"/>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.4s" repeatCount="indefinite"><mpath href="#fzb1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.4s" begin="-3.2s" repeatCount="indefinite"><mpath href="#fzb1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="5.6s" begin="-2.4s" repeatCount="indefinite"><mpath href="#fzb2"/></animateMotion></g>
+  </svg>
   <span class="flowz-via flowz-via--b1"></span>
   <span class="flowz-via flowz-via--b2"></span>
-  <span class="flowz-electron flowz-electron--b1"></span>
-  <span class="flowz-electron flowz-electron--b2"></span>
   <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--b"></span>
 </div>
 
 
 <div class="flowz flowz--c" aria-hidden="true">
-  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--c"></i></div>
-  <span class="flowz-net flowz-net--v flowz-net--c-br"></span>
-  <span class="flowz-net flowz-net--h flowz-net--c-bus"></span>
+  <svg class="flowz-svg" viewBox="0 0 264 238" preserveAspectRatio="none">
+    <defs>
+      <path id="fzc1" d="M12 144 H236 V84 H170 V40"/>
+      <path id="fzc2" d="M12 210 H190 V160"/>
+    </defs>
+    <use href="#fzc1" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fzc1" class="flowz-tr flowz-tr--core"/>
+    <use href="#fzc2" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fzc2" class="flowz-tr flowz-tr--core"/>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.8s" repeatCount="indefinite"><mpath href="#fzc1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.8s" begin="-3.4s" repeatCount="indefinite"><mpath href="#fzc1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="5.4s" begin="-0.8s" repeatCount="indefinite"><mpath href="#fzc2"/></animateMotion></g>
+  </svg>
   <span class="flowz-via flowz-via--c1"></span>
   <span class="flowz-via flowz-via--c2"></span>
-  <span class="flowz-electron flowz-electron--c1"></span>
-  <span class="flowz-electron flowz-electron--c2"></span>
   <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--c"></span>
 </div>
 
 
 <div class="flowz flowz--d" aria-hidden="true">
-  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--d"></i></div>
-  <span class="flowz-net flowz-net--v flowz-net--d-br"></span>
-  <span class="flowz-net flowz-net--h flowz-net--d-bus"></span>
+  <svg class="flowz-svg" viewBox="0 0 488 155" preserveAspectRatio="none">
+    <defs>
+      <path id="fzd1" d="M12 142 H228 V96 H410 V60"/>
+      <path id="fzd2" d="M12 56 H200 V104"/>
+    </defs>
+    <use href="#fzd1" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fzd1" class="flowz-tr flowz-tr--core"/>
+    <use href="#fzd2" class="flowz-tr flowz-tr--glow"/>
+    <use href="#fzd2" class="flowz-tr flowz-tr--core"/>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="5.8s" repeatCount="indefinite"><mpath href="#fzd1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="5.8s" begin="-2.9s" repeatCount="indefinite"><mpath href="#fzd1"/></animateMotion></g>
+    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="4.8s" begin="-1.6s" repeatCount="indefinite"><mpath href="#fzd2"/></animateMotion></g>
+  </svg>
   <span class="flowz-via flowz-via--d1"></span>
   <span class="flowz-via flowz-via--d2"></span>
-  <span class="flowz-electron flowz-electron--d1"></span>
-  <span class="flowz-electron flowz-electron--d2"></span>
   <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--d"></span>
 </div>
