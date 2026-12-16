@@ -13,7 +13,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>飞扬大修</title>
   <link rel="stylesheet" href="assets/notyf.min.css">
-  <link rel="stylesheet" href="assets/app.css?v=20261216l">
+  <link rel="stylesheet" href="assets/app.css?v=20261216m">
   <!-- 2026-12-15 响应式补丁：只追加覆盖规则，不动 app.css 本体；删掉这一行即可整体回滚 -->
   <link rel="stylesheet" href="assets/app-responsive.css?v=20261215g">
   <style id="fy-login-skin">
@@ -535,7 +535,7 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   <script src="assets/qr.js"></script>
   <script src="assets/workflow.js?v=20261216c"></script>
   <script src="assets/jsqr.min.js?v=20261115d"></script>
-  <script src="assets/vue-app.js?v=20261216r"></script>
+  <script src="assets/vue-app.js?v=20261216s"></script>
 <script>
 (function(){
   var seen = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -581,12 +581,14 @@ html[data-theme="light"] .fyx-msg{color:#c22b12}
   var active = false, probing = false, raf = 0, tx = 0, ty = 0, gx = 0, gy = 0;
   function plateEl(){ return document.querySelector('.tech-plate'); }
   function stageEl(){ return document.querySelector('.tech-plate-stage'); }
+  /* 位移写在缩放层的独立 translate 属性上：与 .tech-plate 的 transform/--tx 完全隔离，
+     原生链路活着时两者互不覆盖，原生链路沉默时这里单独提供 ±10px 视差 */
+  function layerEl(){ return document.querySelector('.tech-plate-scale'); }
   function step(){
     raf = 0;
-    var p = plateEl(); if (!p) return;
+    var l = layerEl(); if (!l) return;
     tx += (gx - tx) * 0.12; ty += (gy - ty) * 0.12;
-    p.style.setProperty('--tx', tx.toFixed(2) + 'px');
-    p.style.setProperty('--ty', ty.toFixed(2) + 'px');
+    l.style.translate = tx.toFixed(2) + 'px ' + ty.toFixed(2) + 'px';
     if (Math.abs(gx - tx) > 0.05 || Math.abs(gy - ty) > 0.06) raf = window.requestAnimationFrame(step);
   }
   document.addEventListener('pointermove', function(e){
