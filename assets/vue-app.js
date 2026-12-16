@@ -3457,11 +3457,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <span class="silk" style="left:16px;top:342px">FY-TECH · REV.2</span>
                     <span class="silk" style="left:16px;top:356px;opacity:.6">PCB 4-LAYER · 1.6mm</span>
                     <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN 0521</b><em>VOID IF BROKEN</em></span>
-                    <tech-el class="tech-el--club"><img class="tech-logo" src="assets/feiyang-logo.png" alt=""><span class="tech-club">飞扬俱乐部</span></tech-el>
-                    <tech-el class="tech-el--role">// 技 术 员</tech-el>
-                    <tech-el class="tech-el--name">{{ technician.display_name }}</tech-el>
-                    <tech-el class="tech-el--campus"><span class="k">校区</span><span class="v">{{ technician.campus || '—' }}</span></tech-el>
-                    <tech-el class="tech-el--act"><span class="k">场次</span><span class="v">{{ activityName }}</span></tech-el>
+                    <div class="tech-el tech-el--club"><span class="tech-el__cap"><img class="tech-logo" src="assets/feiyang-logo.png" alt=""><span class="tech-club">飞扬俱乐部</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--role"><span class="tech-el__cap">// 技 术 员</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--name"><span class="tech-el__cap">{{ technician.display_name }}</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--campus"><span class="tech-el__cap"><span class="k">校区</span><span class="v">{{ technician.campus || '—' }}</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--act"><span class="tech-el__cap"><span class="k">场次</span><span class="v">{{ activityName }}</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <span class="pad" style="left:186px;top:322px"></span>
                     <span class="pad" style="left:206px;top:322px"></span>
                     <span class="pad" style="left:186px;top:336px"></span>
@@ -3493,8 +3493,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                       <div class="chip-pins is-l"><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span></div>
                       <div class="chip-pins is-r"><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span></div>
                     </div>
-                    <tech-el class="tech-el--cert">// CERT</tech-el>
-                    <tech-el class="tech-el--no"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></tech-el>
+                    <div class="tech-el tech-el--cert"><span class="tech-el__cap">// CERT</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--no"><span class="tech-el__cap"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <span class="coin" aria-hidden="true"></span>
                     <span class="silk is-coin">CR2032 · CMOS</span>
                   </div>
