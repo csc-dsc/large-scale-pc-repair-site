@@ -2723,20 +2723,25 @@ button.admin-row-main.is-pressing {
   }
 }
 
-/* ── 2026-12-16 技术员工牌 v4：黑客风 PCB 实体板
-   形态：深色环氧基板，左上/右上/左下/右下四角斜切，底边中段开一道 14px 深的定位缺口（连接器键位），
-        底缘一条金手指接口带；板面四角螺丝孔、丝印框线、方形封装主芯片（带 1 脚标记与两侧密排引脚）。
-   壳体：厚 --plate-d 24px，正面 translateZ(+12)、背面 translateZ(-12)+rotateY(180)，
-        左右/底座两端四块侧面做板材截面（暗铜走线 + 过孔 + 贴片），上下两面纯色封边。
-   元件：8 个元件挂在板面上，各有 translateZ 与底座（::before 底板 + ::after 针脚，不加 DOM），
-        FY 30 → 姓名 26 → 俱乐部 18 → 校区 12 → 职衔 10 → 编号 8 → CERT 5 → 场次 3。
-        FY 做成有厚度的立式字：芯层在 14px、盖层在 30px，转起来能看出侧面。
-   动效：浮动 6.5s + 陀螺仪（左右 ±14deg、俯仰 ±26deg、反向位移 8px、rAF + lerp .12）
-        + 无限旋转翻面（只绕 Y 累积，0.5deg/px，松手走角速度惯性衰减 0.94/帧，停下后补正到最近 180° 整数倍；
-          拖拽时竖直位移叠到 rotateX 且限 ±60deg，松手 0.5s 缓动归零）。
+/* ── 2026-12-16 技术员工牌 v5：矩形 PCB 实体板
+   形态：矩形环氧基板，圆角 6px；仅底边中段开一道 60×14 的接口缺口（金手指键位），
+        四角螺丝孔、丝印框线、走线、焊盘、金手指全部平贴板面，挂在 skin 层里。
+   壳体：厚 --plate-d 15px，正面 translateZ(+7.5)、背面 translateZ(-7.5)+rotateY(180)，
+        左右/顶/底四块侧面拼封边，相邻面留 0.5px 重叠并用 inset 阴影咬边，任何角度不露缝。
+   实体件：CPU 芯片六面盒（厚 13px，顶面刻字，左暗右亮）+ 两侧各 5 根实体针脚
+        （共 10 根，针脚宽 7px、高 12px、translateZ 6px，正面+左右侧三面）；容器为 .tech-face 直接子级，
+        不进 skin（skin 的 mask 会把 3D 子树压平）。
+   元件层深（perspective 1400px，放大倍率 = 1400/(1400-z)）：有意只做 4 档、不按 8 档 20px 落地——
+        顶档一旦超过约 90px，30-60° 侧视的投影位移会把元件甩出板面轮廓外（FY/场次曾飞出板外），故压到 82px 封顶。
+        左列：底档 CERT 16px → 次档 校区 38px → 中档 职衔/俱乐部 60px → 顶档 姓名 82px。
+        右列：场次与姓名同层 82px（同排整体前移，30-60° 侧视不再高低穿插互盖），编号 14px、FY 30px 贴板右缘；
+        场次高 Z 后靠绝对定位 right:150px 内收抵消 60° 投影外漂，这是为「元件不甩出板面轮廓」做的取舍，而非按字面值均分档位。
+        底板随元件一起悬空（伪元素局部 translateZ -10px，合成后距板面 z-10px），文字只比自己的底板高 10px，侧视不被撕开。
+   动效：浮动 6.5s + 陀螺仪（左右 ±14deg、俯仰 ±26deg、反向位移 ±10px、rAF + lerp .12）
+        + 位移直驱拖拽（0.45deg/px，不限圈数）；松手取最后 100ms 手势速度当初始角速度，
+        封顶 6deg/帧，衰减 0.7（慢拖）↔ 0.96（快甩）线性插值，停稳后吸附到最近 180° 整数倍。
         动画只碰 transform / opacity；will-change 由 JS 只在拖拽期间加、松手移除。
-   色值取自 PWN-攻击海报：底 #05060a、青 #00f0ff、品红 #ff2e97、紫 #b026ff、琥珀 #ffb800、荧光绿 #39ff14。
-   网格渐隐用径向渐变叠层实现（不用 mask-image）；暗底正文对比度均 ≥ 4.5:1。 */
+   色值取自 PWN-攻击海报：底 #05060a、青 #00f0ff、品红 #ff2e97、紫 #b026ff、琥珀 #ffb800、荧光绿 #39ff14。 */
 /* 烫金四段仍留给「技副入口卡 .entry-card-tech」用（hub 那张入口卡不跟着改），
    工牌本体已不再用金色。 */
 :root {
@@ -2754,7 +2759,7 @@ button.admin-row-main.is-pressing {
   width: min(100%, 440px);
   margin: 2px auto 12px;
   padding: 22px 20px;
-  perspective: 1000px;
+  perspective: 1400px;
   perspective-origin: 50% 46%;
 }
 
@@ -2796,22 +2801,11 @@ button.admin-row-main.is-pressing {
 }
 
 .tech-plate {
-  --plate-d: 24px;
-  /* 板形：四角斜切 30 + 顶边中段一道 68×10 的定位缺口（键位），底边留给金手指接口 */
-  --plate-shape: polygon(
-    0 30px,
-    30px 0,
-    calc(50% - 34px) 0,
-    calc(50% - 34px) 10px,
-    calc(50% + 34px) 10px,
-    calc(50% + 34px) 0,
-    calc(100% - 30px) 0,
-    100% 30px,
-    100% calc(100% - 30px),
-    calc(100% - 30px) 100%,
-    30px 100%,
-    0 calc(100% - 30px)
-  );
+  --plate-d: 15px;
+  /* 底边中段 60×14 接口缺口：SVG 单图 mask，路径 M0 0H400V344H230V330H170V344H0Z
+     挖掉中央底部 60×14 矩形；mask-size 100% 100% 随板拉伸，圆角仍由 border-radius 保留。
+     注：本构建上多层渐变 mask 的图层尺寸/定位不生效，故用单张 SVG 位图路径 */
+  --plate-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20344'%3E%3Cpath%20d%3D'M0%200H400V344H230V330H170V344H0Z'%20fill%3D'black'%2F%3E%3C%2Fsvg%3E");
   position: relative;
   display: grid;
   grid-template-columns: 1fr;
@@ -2821,18 +2815,18 @@ button.admin-row-main.is-pressing {
     translate3d(var(--tx, 0px), var(--ty, 0px), 0)
     rotateX(var(--rx, 0deg))
     rotateY(var(--ry, 0deg));
-  cursor: grab;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
   /* pan-y：竖直方向留给页面滚动，水平方向归旋转手势；拖拽期间再加 touch-action: none */
   touch-action: pan-y;
 }
 .tech-plate.is-dragging {
   cursor: grabbing;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
-/* ── 侧面：板材截面。左右 + 底座两端四块走线，上下两面纯色封边 ── */
+/* ── 侧面：板材截面。左右两块走暗铜走线，上下两面纯色封边 ── */
 .tech-plate__wall {
   position: absolute;
   pointer-events: none;
@@ -2840,9 +2834,7 @@ button.admin-row-main.is-pressing {
   background: #07100c;
 }
 .tech-plate__wall.is-left,
-.tech-plate__wall.is-right,
-.tech-plate__wall.is-base-left,
-.tech-plate__wall.is-base-right {
+.tech-plate__wall.is-right {
   /* 细横条铜走线 + 断续竖线 + 4 个过孔 + 2 个贴片方块，全压在一个元素的多层背景里 */
   background-image:
     radial-gradient(circle 1.5px at 46% 18%, rgba(255, 200, 120, .9), rgba(255, 200, 120, 0) 70%),
@@ -2859,51 +2851,41 @@ button.admin-row-main.is-pressing {
   background-position: 0 0, 0 0, 0 0, 0 0, 32% 34%, 68% 62%, 0 0, 0 0, 0 0;
 }
 .tech-plate__wall.is-left {
-  top: 30px;
-  bottom: 30px;
+  top: -0.5px;
+  bottom: -0.5px;
   left: calc(var(--plate-d) / -2);
   width: var(--plate-d);
   transform: rotateY(90deg);
   box-shadow: inset 1px 0 0 rgba(255, 205, 130, .22), inset -1px 0 0 rgba(0, 0, 0, .8);
 }
 .tech-plate__wall.is-right {
-  top: 30px;
-  bottom: 30px;
+  top: -0.5px;
+  bottom: -0.5px;
   right: calc(var(--plate-d) / -2);
   width: var(--plate-d);
   transform: rotateY(-90deg);
   box-shadow: inset 1px 0 0 rgba(255, 205, 130, .18), inset -1px 0 0 rgba(0, 0, 0, .8);
 }
-.tech-plate__wall.is-base-left {
-  bottom: 0;
-  left: calc(30px - var(--plate-d) / 2);
-  width: var(--plate-d);
-  height: 30px;
-  transform: rotateY(90deg);
-}
-.tech-plate__wall.is-base-right {
-  bottom: 0;
-  right: calc(30px - var(--plate-d) / 2);
-  width: var(--plate-d);
-  height: 30px;
-  transform: rotateY(-90deg);
-}
 .tech-plate__wall.is-top {
   top: calc(var(--plate-d) / -2);
-  left: 30px;
-  right: 30px;
+  left: -0.5px;
+  right: -0.5px;
   height: var(--plate-d);
   transform: rotateX(90deg);
   background: #0a1410;
+  box-shadow: inset 0 1px 0 rgba(255, 205, 130, .14), inset 0 -1px 0 rgba(0, 0, 0, .8);
 }
-.tech-plate__wall.is-bottom {
+/* 底边被中央缺口切成左右两段，缺口处不封边 */
+.tech-plate__wall.is-bottom-l,
+.tech-plate__wall.is-bottom-r {
   bottom: calc(var(--plate-d) / -2);
-  left: 30px;
-  right: 30px;
   height: var(--plate-d);
   transform: rotateX(-90deg);
   background: #0a1410;
+  box-shadow: inset 0 1px 0 rgba(255, 205, 130, .14), inset 0 -1px 0 rgba(0, 0, 0, .8);
 }
+.tech-plate__wall.is-bottom-l { left: -0.5px; width: calc(50% - 30px); }
+.tech-plate__wall.is-bottom-r { right: -0.5px; width: calc(50% - 30px); }
 
 /* ── 正/背面 ── */
 .tech-face {
@@ -2929,20 +2911,23 @@ button.admin-row-main.is-pressing {
 .tech-face.is-back,
 .tech-face.is-back * { backface-visibility: hidden; }
 
-/* 板面本体：带 clip-path 的外皮单独一层，元件挂在它外面，
-   否则 clip-path 会把 preserve-3d 压平成平面（元件就没有层深了） */
+/* 板面本体：外皮单独一层，平面丝印/走线/焊盘/孔位/金手指挂在它里面；
+   实体件（芯片/针脚）挂在它外面，否则 mask 会把 preserve-3d 压平成平面 */
 .tech-face__skin {
   position: absolute;
   inset: 0;
   z-index: 0;
-  clip-path: var(--plate-shape);
+  -webkit-mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
+  mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
   pointer-events: none;
 }
 .tech-face__rim,
 .tech-face__fill {
   position: absolute;
   inset: 0;
-  clip-path: var(--plate-shape);
+  border-radius: 6px;
+  -webkit-mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
+  mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
 }
 .tech-face__rim {
   background: linear-gradient(152deg,
@@ -3017,10 +3002,10 @@ button.admin-row-main.is-pressing {
   to { transform: translate3d(0, 340%, 0); }
 }
 
-/* ── 板面硬件细节（全部平贴在板面上，挂在 skin 里，不参与层深） ── */
+/* ── 板面平面细节（全部平贴在板面上，挂在 skin 里，不参与层深） ── */
 .pcb { position: absolute; inset: 0; }
 
-/* 丝印框线：贴着板边内缩一圈，斜切处由外皮 clip 裁掉 */
+/* 丝印框线：贴着板边内缩一圈，缺口由外皮 mask 裁掉 */
 .pcb__frame {
   position: absolute;
   inset: 10px;
@@ -3047,64 +3032,10 @@ button.admin-row-main.is-pressing {
 }
 .pcb__hole::before { width: 9px; height: 1px; transform: translate(-50%, -50%); }
 .pcb__hole::after { width: 1px; height: 9px; transform: translate(-50%, -50%); }
-.pcb__hole.is-tl { top: 12px; left: 34px; }
-.pcb__hole.is-tr { top: 12px; right: 34px; }
-.pcb__hole.is-bl { bottom: 40px; left: 34px; }
-.pcb__hole.is-br { bottom: 40px; right: 34px; }
-
-/* 主元件：方形封装芯片，左上角斜切做 1 脚定位标记，左右两侧密排引脚 */
-.pcb__chip {
-  position: absolute;
-  right: 46px;
-  top: 176px;
-  width: 124px;
-  height: 74px;
-  clip-path: polygon(15px 0, 100% 0, 100% 100%, 0 100%, 0 15px);
-  background:
-    radial-gradient(ellipse 70% 60% at 26% 10%, rgba(0, 240, 255, .10), transparent 72%),
-    linear-gradient(158deg, #123027 0%, #0a1a16 62%, #071310 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 240, 255, .26),
-    inset 0 1px 0 rgba(0, 240, 255, .16),
-    0 0 18px rgba(0, 240, 255, .07);
-}
-.pcb__chip::before,
-.pcb__chip::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  width: 8px;
-  background: repeating-linear-gradient(180deg,
-    rgba(226, 178, 92, .85) 0 3px,
-    rgba(0, 0, 0, 0) 3px 7px);
-}
-.pcb__chip::before { left: -8px; }
-.pcb__chip::after { right: -8px; }
-/* 1 脚标记 */
-.pcb__chip i {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: rgba(0, 240, 255, .85);
-  box-shadow: 0 0 6px rgba(0, 240, 255, .7);
-}
-/* 芯片丝印型号 */
-.pcb__chip b {
-  position: absolute;
-  left: 8px;
-  bottom: 6px;
-  font-family: var(--mono);
-  font-size: 7px;
-  font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: .14em;
-  color: rgba(232, 242, 255, .38);
-  white-space: nowrap;
-}
+.pcb__hole.is-tl { top: 12px; left: 16px; }
+.pcb__hole.is-tr { top: 12px; right: 16px; }
+.pcb__hole.is-bl { bottom: 30px; left: 16px; }
+.pcb__hole.is-br { bottom: 30px; right: 16px; }
 
 /* 丝印小字：等宽、低对比，不抢主信息 */
 .pcb__silk {
@@ -3156,7 +3087,7 @@ button.admin-row-main.is-pressing {
 .pcb__pad.is-a { left: calc(100% - 77px); top: 196px; }
 .pcb__pad.is-b { left: 20px; top: 203px; }
 
-/* 金手指接口带：底缘一排竖条，被板形缺口从中切开 */
+/* 金手指接口带：底缘一排竖条，被中央缺口从中切开 */
 .pcb__finger {
   position: absolute;
   left: 26px;
@@ -3169,36 +3100,153 @@ button.admin-row-main.is-pressing {
   opacity: .85;
 }
 
-/* ── 元件：每块信息是一个焊在板上的独立元件，底板 + 针脚都用伪元素 ── */
+/* ── 实体件：CPU 芯片六面盒 + 两侧实体针脚；直接挂在 .tech-face 下，与 .tech-fy 同级 ── */
+.tech-chip {
+  position: absolute;
+  right: 46px;
+  top: 176px;
+  width: 124px;
+  height: 74px;
+  transform-style: preserve-3d;
+  transform: translateZ(5px);
+  pointer-events: none;
+}
+.tech-chip__top {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(7px);
+  border-radius: 3px;
+  backface-visibility: visible;
+  background:
+    radial-gradient(ellipse 70% 60% at 26% 10%, rgba(0, 240, 255, .10), transparent 72%),
+    linear-gradient(158deg, #123027 0%, #0a1a16 62%, #071310 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 240, 255, .26),
+    inset 0 1px 0 rgba(0, 240, 255, .16),
+    0 0 18px rgba(0, 240, 255, .07);
+}
+/* 1 脚标记 */
+.tech-chip__top i {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(0, 240, 255, .85);
+  box-shadow: 0 0 6px rgba(0, 240, 255, .7);
+}
+/* 芯片丝印型号 */
+.tech-chip__top b {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-family: var(--mono);
+  font-size: 7px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: .14em;
+  color: rgba(232, 242, 255, .38);
+  white-space: nowrap;
+}
+.tech-face .tech-chip__side {
+  position: absolute;
+  backface-visibility: visible;
+}
+/* 左侧面：暗；右侧面：亮；背/前侧分别压暗、中性 */
+.tech-chip__side--left {
+  left: -6.5px;
+  top: 0;
+  bottom: 0;
+  width: 13px;
+  transform: rotateY(90deg);
+  background: linear-gradient(180deg, #040d09 0%, #020705 100%);
+  box-shadow: inset 2px 0 0 rgba(0, 0, 0, .75);
+}
+.tech-chip__side--right {
+  right: -6.5px;
+  top: 0;
+  bottom: 0;
+  width: 13px;
+  transform: rotateY(-90deg);
+  background: linear-gradient(180deg, #1c4a3a 0%, #102a20 100%);
+  box-shadow: inset -2px 0 0 rgba(255, 214, 140, .30);
+}
+.tech-chip__side--back {
+  top: -6.5px;
+  left: 0;
+  right: 0;
+  height: 13px;
+  transform: rotateX(90deg);
+  background: linear-gradient(90deg, #040d09 0%, #0a1a14 100%);
+}
+.tech-chip__side--front {
+  bottom: -6.5px;
+  left: 0;
+  right: 0;
+  height: 13px;
+  transform: rotateX(-90deg);
+  background: linear-gradient(90deg, #102a20 0%, #071310 100%);
+}
+
+/* 实体针脚：锚在芯片左右长边外侧，随芯片尺寸走；各 5 根共 10 根，
+   每根宽 7px、高 12px、translateZ 6px，正面 + 左右侧三面，左侧压暗右侧提亮 */
+.tech-pins {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.tech-pins--left { left: -10px; }
+.tech-pins--right { right: -10px; }
+.tech-face .tech-pin {
+  position: relative;
+  width: 7px;
+  height: 12px;
+  transform: translateZ(6px);
+  backface-visibility: visible;
+  background: linear-gradient(180deg, #f2c97c 0%, #a8762f 100%);
+}
+.tech-pin::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  transform: rotateY(-90deg) translateZ(3.5px);
+  background: #452c10;
+}
+.tech-pin::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  transform: rotateY(90deg) translateZ(3.5px);
+  background: #eec268;
+}
+
+/* ── 元件：每块信息是一个焊在板上的独立元件，底板用伪元素 ── */
 .tech-el {
   position: relative;
   transform-style: preserve-3d;
-  transform: translateZ(var(--el-z, 8px));
+  transform: translateZ(var(--el-z, 20px));
 }
-/* 底板：落到板面（--el-z 反向抵消），只比元件大一圈 */
+/* 底板：元件本身已抬到 --el-z，伪元素作为子级局部下沉 10px（合成后距板面 = z - 10px），
+   文字只比自己的底板高 10px，「底板+文字」作为一个整体浮起，侧视不被撕开；只比元件大一圈 */
 .tech-el::before {
   content: '';
   position: absolute;
   inset: -4px -6px;
-  transform: translateZ(calc(var(--el-z, 8px) * -1 + 1px));
+  transform: translateZ(-10px);
   border-radius: 2px;
   background: linear-gradient(160deg, rgba(12, 24, 20, .96), rgba(4, 9, 9, .98));
   border: 1px solid rgba(0, 240, 255, .16);
-  pointer-events: none;
-}
-/* 针脚：底板下缘并排四根短引脚，插进板面 */
-.tech-el::after {
-  content: '';
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: -9px;
-  height: 6px;
-  transform: translateZ(calc(var(--el-z, 8px) * -1 + 1px));
-  background: repeating-linear-gradient(90deg,
-    var(--el-accent, #00f0ff) 0 2px,
-    rgba(0, 0, 0, 0) 2px 22%);
-  opacity: .55;
   pointer-events: none;
 }
 
@@ -3207,17 +3255,8 @@ button.admin-row-main.is-pressing {
   inset: -7px -8px -5px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), inset 0 -1px 0 rgba(0, 0, 0, .85);
 }
-/* 贴片（矮元件）：底板压扁，针脚改到左右两端 */
+/* 贴片（矮元件）：底板压扁 */
 .tech-el--smd::before { inset: -3px -7px; }
-.tech-el--smd::after {
-  left: -9px;
-  right: -9px;
-  bottom: -4px;
-  height: 2px;
-  background: repeating-linear-gradient(90deg,
-    var(--el-accent, #00f0ff) 0 3px,
-    rgba(0, 0, 0, 0) 3px 34%);
-}
 
 .tech-plate__body {
   position: relative;
@@ -3225,9 +3264,9 @@ button.admin-row-main.is-pressing {
   flex: 1 1 auto;
   display: grid;
   align-content: start;
-  grid-template-columns: minmax(0, 1fr) minmax(86px, 33%);
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 42%);
   column-gap: 14px;
-  padding: 30px 20px 0;
+  padding: 30px 32px 0;
   transform-style: preserve-3d;
 }
 
@@ -3241,7 +3280,7 @@ button.admin-row-main.is-pressing {
 
 /* 1. 俱乐部徽标块 */
 .tech-el--club {
-  --el-z: 18px;
+  --el-z: 60px;
   --el-accent: #00f0ff;
   display: flex;
   align-items: center;
@@ -3270,7 +3309,7 @@ button.admin-row-main.is-pressing {
 
 /* 2. 职衔 */
 .tech-el--role {
-  --el-z: 10px;
+  --el-z: 60px;
   --el-accent: #39ff14;
   margin-top: 13px;
   padding: 2px 6px;
@@ -3284,7 +3323,7 @@ button.admin-row-main.is-pressing {
 
 /* 3. 姓名：第二高，立式元件 */
 .tech-el--name {
-  --el-z: 26px;
+  --el-z: 82px;
   --el-accent: #ff2e97;
   margin-top: 14px;
   padding: 2px 8px 3px;
@@ -3300,7 +3339,7 @@ button.admin-row-main.is-pressing {
 
 /* 4. 校区 */
 .tech-el--campus {
-  --el-z: 12px;
+  --el-z: 38px;
   --el-accent: #39ff14;
   margin-top: 12px;
   padding: 2px 6px;
@@ -3316,7 +3355,7 @@ button.admin-row-main.is-pressing {
 .tech-el--campus .k::before { content: '>'; margin-right: 4px; color: #39ff14; }
 .tech-el--campus .v { color: #e8f2ff; overflow-wrap: anywhere; }
 
-/* 右列：场次（几乎贴板面） */
+/* 右列：场次（与姓名同层 82px，绝对定位内收抵消侧视投影） */
 .tech-plate__rail {
   min-width: 0;
   display: flex;
@@ -3326,36 +3365,50 @@ button.admin-row-main.is-pressing {
 }
 
 .tech-el--act {
-  --el-z: 3px;
+  --el-z: 82px;
   --el-accent: #00f0ff;
-  margin-top: 74px;
-  padding: 3px 7px;
+  position: absolute;
+  top: 80px;
+  right: 150px;
+  width: 76px;
+  padding: 3px 5px;
   display: grid;
   gap: 3px;
   justify-items: end;
   text-align: right;
+  min-width: 0;
 }
 .tech-el--act .k {
   font-family: var(--mono);
   font-size: 9px;
   letter-spacing: .26em;
   color: #00f0ff;
+  background: none;
+  -webkit-text-fill-color: #00f0ff;
 }
 .tech-el--act .v {
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 11px;
+  line-height: 1.3;
+  letter-spacing: .02em;
   color: #cfe0f0;
-  overflow-wrap: anywhere;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
+  overflow-wrap: normal;
 }
 
 /* FY：有厚度的立式字（芯层压深 16px + 盖层最高 30px），浮在芯片右上角 */
 .tech-fy {
   position: absolute;
-  right: 18px;
-  top: 30px;
+  right: 80px;
+  top: 40px;
   z-index: 2;
   transform-style: preserve-3d;
   transform: translateZ(30px);
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .8));
   pointer-events: none;
   user-select: none;
 }
@@ -3374,13 +3427,13 @@ button.admin-row-main.is-pressing {
   inset: 0;
   transform: translateZ(-16px);
   /* 实心暗青：盖层是描边字，这一层当字身的厚度，转起来才是立体的块而不是重影 */
-  color: #0b2b34;
+  color: #031015;
   -webkit-text-stroke: 0;
 }
 .tech-fy__cap {
   position: relative;
-  color: rgba(0, 240, 255, .07);
-  -webkit-text-stroke: 1.3px rgba(0, 240, 255, .55);
+  color: rgba(0, 240, 255, .14);
+  -webkit-text-stroke: 1.8px rgba(0, 240, 255, .55);
 }
 /* 故障残影：只动 transform + opacity，偶尔抽一下 */
 .tech-glitch {
@@ -3419,13 +3472,13 @@ button.admin-row-main.is-pressing {
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  margin: 8px 20px 26px;
+  margin: 8px 38px 26px 20px;
   padding: 6px 0 4px;
   border-top: 1px dashed rgba(0, 240, 255, .20);
   transform-style: preserve-3d;
 }
 .tech-el--cert {
-  --el-z: 5px;
+  --el-z: 16px;
   --el-accent: #9fb4c8;
   padding: 2px 6px;
   font-family: var(--mono);
@@ -3434,7 +3487,7 @@ button.admin-row-main.is-pressing {
   color: #9fb4c8;
 }
 .tech-el--no {
-  --el-z: 8px;
+  --el-z: 14px;
   --el-accent: #ffb800;
   display: flex;
   flex-direction: column;
@@ -3517,7 +3570,7 @@ button.admin-row-main.is-pressing {
   .tech-fy__core,
   .tech-fy__cap { font-size: 44px; }
   .tech-fy { right: 12px; top: 24px; }
-  .pcb__chip { width: 132px; height: 104px; margin-left: -66px; }
+  .tech-chip { width: 132px; height: 104px; }
   .tech-plate__serialbar { margin: 8px 16px 0; }
   .tech-back { padding: 24px 16px 52px; }
   .tech-back__serial { left: 20px; right: 20px; bottom: 54px; font-size: 9px; }
