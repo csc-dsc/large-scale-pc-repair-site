@@ -1222,7 +1222,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         return [this.activity.name, this.activity.activity_date, this.activity.location].filter(Boolean).join(' · ');
       },
       identityLine() {
-        // 技术员编号不再挂在顶栏小字上：编号是工牌卡面最底下那一行（见 TechPage 的 tech-id-card），
+        // 技术员编号不再挂在顶栏小字上：编号是工牌卡面最底下那一行（见 TechPage 的 tech-plate 编号层），
         // 顶栏只留姓名与岗位，导航条保持干净。
         const parts = [this.staff?.display_name || ''];
         if (this.roleLabel) parts.push(this.roleLabel);
@@ -2629,6 +2629,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         detailOrder: null,
         reloginPending: false,
         draftCleanup: null,
+        plateCtl: null,
+        plateDragging: false,
         restoredDraftOrderId: null,
         keepAliveBusy: false,
         lastKeepAliveAt: 0,
@@ -2671,6 +2673,13 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         const order = this.orders[0] || this.pool[0] || null;
         return (order && order.activity_name) || '—';
       },
+      // 工牌编号：只认 fdx_technicians.id（技术员名册主键），四位补零；缺失就占位，绝不拿 uid / 学号 / 手机号顶替。
+      techNo() {
+        const raw = this.technician ? this.technician.id : null;
+        const digits = raw === null || raw === undefined ? '' : String(raw).replace(/\D/g, '');
+        if (!digits) return 'NO.————';
+        return 'NO.' + digits.padStart(4, '0');
+      },
       scopeHint() {
         if (this.scopeAll) return '正在查看往期工单（全部活动）';
         if (this.activityInfo && this.activityInfo.name) {
@@ -2683,11 +2692,6 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (this.scopeAll) return '你名下没有工单记录';
         if (this.activityInfo && this.activityInfo.name) return '本场活动「' + this.activityInfo.name + '」暂无分配给你的维修单';
         return '暂无分配给你的维修单';
-      },
-      // 头像兜底：没有头像图就用姓名首字，切角框里不能空着。
-      avatarInitial() {
-        const name = String(this.technician?.display_name || '').trim();
-        return name ? name.slice(0, 1) : '技';
       }
     },
     methods: {
@@ -3110,6 +3114,235 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           this.closeOrder();
           await this.load();
         }
+      },
+      // 2026-12-16 工牌三维控制：一个 rAF 循环同时管「陀螺仪跟随」和「拖动旋转」，两者互斥——
+      // 抓取期间只有拖拽在写 transform，松手回正后才交还陀螺仪，不会互相抢。
+      // 陀螺仪：nx/ny 归一化到 -1..1 → rotateY = nx*14、rotateX = -ny*26，叠 -8px 反向位移，lerp(0.12) 阻尼收敛。
+      // 旋转：只绕 Y 累计，0.5deg/px，不设上限；竖直位移叠到 rotateX（限 ±60deg），松手 rotateX 0.5s 缓动归零，
+      //      rotateY 走角速度惯性（每帧 ×0.94，|v|<0.4 停）后补正到最近 180° 整数倍。不做上下翻转。
+      // 监听只挂在舞台与板身（不是 document），unmounted 全部摘掉并 cancel rAF；reduced-motion 下一律不挂，静态正面。
+      bindPlate() {
+        this.unbindPlate();
+        const stage = this.$refs.techPlateStage;
+        const plate = this.$refs.techPlate;
+        if (!stage || !plate) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const capable = !window.matchMedia('(pointer: coarse), (hover: none)').matches;
+        const GYRO_Y = 14;
+        const GYRO_X = 26;
+        const MAX_SHIFT = 8;
+        const SENS_Y = 0.5;
+        const SENS_X = 0.34;
+        const MAX_DRAG_X = 60;
+        const SLOP = 6;
+        const X_BACK_MS = 500;
+        const st = {
+          mode: 'idle',        // idle | drag | settle
+          angleY: 0,           // 绕 Y 的累计角（自由值，可为任意大）
+          angleX: 0,           // 绕 X 的即时角（拖拽期才有值）
+          velY: 0,             // 惯性角速度（deg/帧）
+          snapTarget: 0,
+          snapping: false,
+          xFrom: 0,
+          xT0: 0,
+          pointerId: null,
+          from: null,
+          moved: 0,
+          lastMoveT: 0,
+          raf: 0
+        };
+        const gy = { rx: 0, ry: 0, tx: 0, ty: 0 };   // 陀螺仪目标
+        const gv = { rx: 0, ry: 0, tx: 0, ty: 0 };   // 陀螺仪当前
+        // 只在「静止 + 正面对着观众」时让陀螺仪接管
+        const frontFacing = () => Math.abs(st.angleY % 360) < 0.001;
+        const gyroOn = () => capable && st.mode === 'idle' && frontFacing();
+        const paint = () => {
+          plate.style.setProperty('--ry', (st.angleY + gv.ry).toFixed(2) + 'deg');
+          plate.style.setProperty('--rx', (st.angleX + gv.rx).toFixed(2) + 'deg');
+          plate.style.setProperty('--tx', gv.tx.toFixed(2) + 'px');
+          plate.style.setProperty('--ty', gv.ty.toFixed(2) + 'px');
+        };
+        // ── 松手后的回归：Y 惯性 + 吸附，X 缓动归零，两条线并行、互不拉扯 ──
+        const stepSettle = (now) => {
+          let busy = false;
+          if (Math.abs(st.velY) > 0.4) {
+            st.angleY += st.velY;
+            st.velY *= 0.94;
+            busy = true;
+          } else {
+            st.velY = 0;
+          }
+          if (!st.snapping && !busy) {
+            st.snapping = true;
+            st.snapTarget = Math.round(st.angleY / 180) * 180;
+          }
+          if (st.snapping) {
+            const gap = st.snapTarget - st.angleY;
+            if (Math.abs(gap) < 0.12) {
+              st.angleY = st.snapTarget;
+            } else {
+              st.angleY += gap * 0.18;
+              busy = true;
+            }
+          }
+          const p = Math.min(1, (now - st.xT0) / X_BACK_MS);
+          if (p < 1) {
+            const ease = 1 - Math.pow(1 - p, 3);
+            st.angleX = st.xFrom * (1 - ease);
+            busy = true;
+          } else {
+            st.angleX = 0;
+          }
+          return busy;
+        };
+        const stepGyro = () => {
+          let busy = false;
+          ['rx', 'ry', 'tx', 'ty'].forEach((key) => {
+            const gap = gy[key] - gv[key];
+            if (Math.abs(gap) > 0.01) {
+              gv[key] += gap * 0.12;
+              busy = true;
+            } else {
+              gv[key] = gy[key];
+            }
+          });
+          return busy;
+        };
+        const tick = (now) => {
+          st.raf = 0;
+          let busy = false;
+          if (st.mode === 'settle') {
+            busy = stepSettle(now);
+            if (!busy) {
+              st.mode = 'idle';
+              st.snapping = false;
+              st.angleX = 0;
+              st.velY = 0;
+            }
+          } else if (st.mode === 'idle' && gyroOn()) {
+            busy = stepGyro();
+          }
+          paint();
+          if (busy) st.raf = window.requestAnimationFrame(tick);
+        };
+        const kick = () => {
+          if (st.raf || st.mode === 'drag') return;
+          st.raf = window.requestAnimationFrame(tick);
+        };
+        // ── 陀螺仪取样：量没被旋转过的舞台，避免拿板子投影后的包围盒自我反馈 ──
+        const onStageMove = (event) => {
+          if (!gyroOn()) return;
+          const rect = stage.getBoundingClientRect();
+          const halfW = rect.width / 2 || 1;
+          const halfH = rect.height / 2 || 1;
+          const nx = Math.max(-1, Math.min(1, (event.clientX - rect.left - halfW) / halfW));
+          const ny = Math.max(-1, Math.min(1, (event.clientY - rect.top - halfH) / halfH));
+          gy.ry = nx * GYRO_Y;
+          gy.rx = -ny * GYRO_X;
+          gy.tx = -nx * MAX_SHIFT;
+          gy.ty = -ny * MAX_SHIFT;
+          kick();
+        };
+        const onStageOut = () => {
+          if (st.mode !== 'idle') return;
+          gy.rx = 0;
+          gy.ry = 0;
+          gy.tx = 0;
+          gy.ty = 0;
+          kick();
+        };
+        // ── 拖拽旋转：水平累积绕 Y，竖直叠到 X ──
+        const onGrab = (event) => {
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          if (st.mode === 'settle') {
+            st.mode = 'idle';
+            st.snapping = false;
+            st.velY = 0;
+          }
+          st.mode = 'drag';
+          st.pointerId = event.pointerId;
+          st.moved = 0;
+          st.from = { x: event.clientX, y: event.clientY, ry: st.angleY, rx: st.angleX };
+          if (st.raf) {
+            window.cancelAnimationFrame(st.raf);   // 陀螺仪的待办帧立刻作废，避免和拖拽抢同一帧
+            st.raf = 0;
+          }
+          gy.rx = 0;
+          gy.ry = 0;
+          gy.tx = 0;
+          gy.ty = 0;
+          gv.rx = 0;
+          gv.ry = 0;
+          gv.tx = 0;
+          gv.ty = 0;
+          plate.style.transition = 'none';
+          plate.style.willChange = 'transform';      // 提层只在拖拽期间
+          try { plate.setPointerCapture(event.pointerId); } catch (err) { /* 不支持抓取就退回普通监听 */ }
+          this.plateDragging = true;
+          paint();
+        };
+        const onDrag = (event) => {
+          if (st.mode !== 'drag' || event.pointerId !== st.pointerId) return;
+          const dx = event.clientX - st.from.x;
+          const dy = event.clientY - st.from.y;
+          st.moved = Math.max(st.moved, Math.abs(dx) + Math.abs(dy));
+          st.angleY = st.from.ry + dx * SENS_Y;
+          st.angleX = Math.max(-MAX_DRAG_X, Math.min(MAX_DRAG_X, st.from.rx - dy * SENS_X));
+          st.velY = st.velY * 0.4 + (dx * SENS_Y) * 0.6;   // 角速度估计，供松手惯性用
+          st.lastMoveT = performance.now();
+          paint();
+        };
+        const settle = (event) => {
+          if (st.mode !== 'drag') return;
+          if (event && st.pointerId !== null && event.pointerId !== st.pointerId) return;
+          if (st.pointerId !== null) {
+            try { plate.releasePointerCapture(st.pointerId); } catch (err) { /* 已释放 */ }
+            st.pointerId = null;
+          }
+          this.plateDragging = false;
+          plate.style.willChange = '';
+          if (st.moved < SLOP) {
+            st.velY = 0;                                  // 点击：不转，原样停在当前面
+          }
+          if (performance.now() - st.lastMoveT > 80) st.velY = 0;   // 停住再松手不该甩出去
+          st.velY = Math.max(-45, Math.min(45, st.velY));
+          st.xFrom = st.angleX;
+          st.xT0 = performance.now();
+          st.snapping = false;
+          st.mode = 'settle';
+          kick();
+        };
+        plate.addEventListener('pointerdown', onGrab);
+        plate.addEventListener('pointermove', onDrag);
+        plate.addEventListener('pointerup', settle);
+        plate.addEventListener('pointercancel', settle);
+        if (capable) {
+          stage.addEventListener('pointermove', onStageMove);
+          stage.addEventListener('pointerleave', onStageOut);
+          stage.addEventListener('pointercancel', onStageOut);
+        }
+        this.plateCtl = {
+          stop: () => {
+            plate.removeEventListener('pointerdown', onGrab);
+            plate.removeEventListener('pointermove', onDrag);
+            plate.removeEventListener('pointerup', settle);
+            plate.removeEventListener('pointercancel', settle);
+            stage.removeEventListener('pointermove', onStageMove);
+            stage.removeEventListener('pointerleave', onStageOut);
+            stage.removeEventListener('pointercancel', onStageOut);
+            if (st.raf) window.cancelAnimationFrame(st.raf);
+            st.raf = 0;
+            st.mode = 'idle';
+            plate.style.transition = '';
+            plate.style.willChange = '';
+            this.plateDragging = false;
+          }
+        };
+      },
+      unbindPlate() {
+        if (!this.plateCtl) return;
+        this.plateCtl.stop();
+        this.plateCtl = null;
       }
     },
     async mounted() {
@@ -3121,18 +3354,23 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         await this.autoLoginOnce();
       }
       await this.activate();
+      await nextTick();
+      this.bindPlate();
     },
     watch: {
       technician(value) {
         this.reloginPending = false;
         if (!value) {
+          this.unbindPlate();
           this.closeOrder();
           return;
         }
         this.activate();
+        nextTick(() => this.bindPlate());
       }
     },
     unmounted() {
+      this.unbindPlate();
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
       window.removeEventListener('focus', this.handleWindowFocus);
       window.clearInterval(this.timer);
@@ -3160,18 +3398,94 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <p class="muted">口令登录已停用。账号进不去（未注册 / 状态异常）请找现场负责人处理。</p>
         </section>
         <section v-else class="card tech-board">
-          <header class="tech-id-card">
-            <span class="tech-id-card__metal" aria-hidden="true"></span>
-            <span class="tech-id-card__gear" aria-hidden="true"></span>
-            <img class="tech-id-card__logo" src="assets/feiyang-logo.png" alt="飞扬俱乐部">
-            <p class="tech-id-card__club">飞扬俱乐部</p>
-            <p class="tech-id-card__role"><span class="tech-id-card__dash"></span>技 术 员<span class="tech-id-card__dash is-right"></span></p>
-            <div class="tech-id-card__avatar" aria-hidden="true"><span>{{ avatarInitial }}</span></div>
-            <p class="tech-id-card__field"><span class="k">姓名</span><span class="v">{{ technician.display_name }}</span></p>
-            <p class="tech-id-card__field" v-if="technician.campus"><span class="k">校区</span><span class="v">{{ technician.campus }}</span></p>
-            <p class="tech-id-card__field" v-else><span class="k">本场活动</span><span class="v">{{ activityName }}</span></p>
-            <p class="tech-id-card__serial">No.{{ technician.id }}</p>
-          </header>
+          <div class="tech-plate-stage" ref="techPlateStage">
+            <span class="tech-plate-tick is-tl" aria-hidden="true"></span>
+            <span class="tech-plate-tick is-tr" aria-hidden="true"></span>
+            <span class="tech-plate-tick is-bl" aria-hidden="true"></span>
+            <span class="tech-plate-tick is-br" aria-hidden="true"></span>
+            <div class="tech-plate-float">
+              <header class="tech-plate" ref="techPlate" :class="{ 'is-dragging': plateDragging }">
+                <span class="tech-plate__wall is-left" aria-hidden="true"></span>
+                <span class="tech-plate__wall is-right" aria-hidden="true"></span>
+                <span class="tech-plate__wall is-base-left" aria-hidden="true"></span>
+                <span class="tech-plate__wall is-base-right" aria-hidden="true"></span>
+                <span class="tech-plate__wall is-top" aria-hidden="true"></span>
+                <span class="tech-plate__wall is-bottom" aria-hidden="true"></span>
+                <div class="tech-face is-front">
+                  <div class="tech-face__skin" aria-hidden="true">
+                    <span class="tech-face__rim"></span>
+                    <span class="tech-face__fill"></span>
+                    <div class="tech-face__grid"></div>
+                    <div class="tech-face__scan"><i></i></div>
+                    <div class="pcb">
+                      <span class="pcb__frame"></span>
+                      <span class="pcb__chip"><i></i><b>FY-MCU<br>BATCH 2026</b></span>
+                      <span class="pcb__silk is-a">FY-TECH · REV.2</span>
+                      <span class="pcb__trace is-a"></span>
+                      <span class="pcb__trace is-b"></span>
+                      <span class="pcb__pad is-a"></span>
+                      <span class="pcb__pad is-b"></span>
+                      <span class="pcb__finger"></span>
+                      <span class="pcb__hole is-tl"></span>
+                      <span class="pcb__hole is-tr"></span>
+                      <span class="pcb__hole is-bl"></span>
+                      <span class="pcb__hole is-br"></span>
+                    </div>
+                  </div>
+                  <div class="tech-fy" aria-hidden="true">
+                    <i class="tech-fy__core">FY</i>
+                    <span class="tech-fy__cap"><span class="tech-glitch">FY</span></span>
+                  </div>
+                  <div class="tech-plate__body">
+                    <div class="tech-plate__stack">
+                      <div class="tech-el tech-el--club tech-el--smd">
+                        <img class="tech-plate__logo" src="assets/feiyang-logo.png" alt="飞扬俱乐部">
+                        <span class="tech-plate__club">飞扬俱乐部</span>
+                      </div>
+                      <span class="tech-el tech-el--role tech-el--smd">// 技 术 员</span>
+                      <div class="tech-el tech-el--name tech-el--pillar">{{ technician.display_name }}</div>
+                      <div class="tech-el tech-el--campus tech-el--smd">
+                        <span class="k">校区</span>
+                        <span class="v">{{ technician.campus || '—' }}</span>
+                      </div>
+                    </div>
+                    <div class="tech-plate__rail">
+                      <div class="tech-el tech-el--act tech-el--smd">
+                        <span class="k">场次</span>
+                        <span class="v">{{ activityName }}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="tech-plate__serialbar">
+                    <span class="tech-el tech-el--cert tech-el--smd">// CERT</span>
+                    <span class="tech-el tech-el--no tech-el--pillar"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></span>
+                  </div>
+                </div>
+                <div class="tech-face is-back" aria-hidden="true">
+                  <div class="tech-face__skin">
+                    <span class="tech-face__rim"></span>
+                    <span class="tech-face__fill"></span>
+                    <div class="tech-face__grid"></div>
+                    <div class="pcb">
+                      <span class="pcb__frame"></span>
+                      <span class="pcb__hole is-tl"></span>
+                      <span class="pcb__hole is-tr"></span>
+                      <span class="pcb__hole is-bl"></span>
+                      <span class="pcb__hole is-br"></span>
+                    </div>
+                  </div>
+                  <div class="tech-back">
+                    <p class="tech-back__mark">技术员</p>
+                    <span class="tech-back__code">// FY-TECH · STAFF ONLY</span>
+                    <div class="tech-back__serial">
+                      <span>{{ techNo }}</span>
+                      <span>FEIYANG REV.2</span>
+                    </div>
+                  </div>
+                </div>
+              </header>
+            </div>
+          </div>
           <div class="form-actions"><button class="button" type="button" @click="openScanner">扫二维码领取工单</button></div>
           <p class="tech-scope-line">
             <span class="muted">{{ scopeHint }}</span>
