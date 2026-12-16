@@ -65,6 +65,9 @@ try {
         'technician.orders' => fdx_route_technician_orders(),
         'activities.list' => fdx_route_activities_list(),
         'activity.current' => fdx_route_activity_current(),
+        // 2026-12-17 往期大修归档：匿名只读，只回设备与报修信息，不回机主/内部字段
+        'archive.activities' => fdx_route_archive_activities(),
+        'archive.orders' => fdx_route_archive_orders(),
         'activities.create' => fdx_route_activities_create(),
         'activities.set_current' => fdx_route_activities_set_current(),
         'activities.clear_current' => fdx_route_activities_clear_current(),
@@ -894,6 +897,91 @@ function fdx_route_activity_current(): never
         'location' => (string) ($activity['location'] ?? ''),
         'status' => (string) $activity['status'],
         'is_locked' => (int) $activity['is_locked'],
+    ]);
+}
+
+// 2026-12-17 往期大修归档（一）：活动清单 + 工单/完成数。
+// 匿名只读：活动名/日期/地点/数量为线下公开信息；SQL 显式选列，不回任何机主字段。
+function fdx_route_archive_activities(): never
+{
+    fdx_require_method('GET');
+    $stmt = fdx_db()->query("
+        SELECT a.id, a.name, a.activity_date, a.location, a.status, a.is_current,
+               COUNT(o.id) AS order_count,
+               COALESCE(SUM(o.status = 'completed'), 0) AS completed_count
+        FROM fdx_activities a
+        LEFT JOIN fdx_orders o ON o.activity_id = a.id AND o.deleted_at IS NULL
+        GROUP BY a.id
+        HAVING order_count > 0 OR a.is_current = 1
+        ORDER BY a.activity_date DESC, a.id DESC
+    ");
+    $activities = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $activities[] = [
+            'id' => (int) $row['id'],
+            'name' => (string) $row['name'],
+            'activity_date' => (string) ($row['activity_date'] ?? ''),
+            'location' => (string) ($row['location'] ?? ''),
+            'status' => (string) $row['status'],
+            'is_current' => (int) $row['is_current'],
+            'order_count' => (int) $row['order_count'],
+            'completed_count' => (int) $row['completed_count'],
+        ];
+    }
+    fdx_json(true, ['activities' => $activities]);
+}
+
+// 2026-12-17 往期大修归档（二）：某场大修的工单，仅设备与报修信息。
+// 匿名只读；选列严格限定在公开字段，机主联系方式/学号/内部账号等一律不查出。
+function fdx_route_archive_orders(): never
+{
+    fdx_require_method('GET');
+    $activityId = (int) ($_GET['activity_id'] ?? 0);
+    if ($activityId <= 0) {
+        fdx_json(false, null, '活动 ID 不正确', 422);
+    }
+    $limit = min(500, max(1, (int) ($_GET['limit'] ?? 200)));
+
+    $activityStmt = fdx_db()->prepare("
+        SELECT id, name, activity_date, location
+        FROM fdx_activities
+        WHERE id = :activity_id
+    ");
+    $activityStmt->execute([':activity_id' => $activityId]);
+    $activity = $activityStmt->fetch(PDO::FETCH_ASSOC);
+    if ($activity === false) {
+        fdx_json(false, null, '活动不存在', 422);
+    }
+
+    $countStmt = fdx_db()->prepare("
+        SELECT COUNT(*) AS total, COALESCE(SUM(o.status = 'completed'), 0) AS completed
+        FROM fdx_orders o
+        WHERE o.activity_id = :activity_id AND o.deleted_at IS NULL
+    ");
+    $countStmt->execute([':activity_id' => $activityId]);
+    $countRow = $countStmt->fetch(PDO::FETCH_ASSOC);
+
+    $orderStmt = fdx_db()->prepare("
+        SELECT o.order_no, o.device_type, o.device_model, o.problem_description,
+               o.existing_damage, o.repair_notes, o.status, o.created_at, o.completed_at
+        FROM fdx_orders o
+        WHERE o.activity_id = :activity_id AND o.deleted_at IS NULL
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT " . $limit
+    );
+    $orderStmt->execute([':activity_id' => $activityId]);
+    $orders = $orderStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    fdx_json(true, [
+        'activity' => [
+            'id' => (int) $activity['id'],
+            'name' => (string) $activity['name'],
+            'activity_date' => (string) ($activity['activity_date'] ?? ''),
+            'location' => (string) ($activity['location'] ?? ''),
+        ],
+        'orders' => $orders,
+        'total' => (int) $countRow['total'],
+        'completed' => (int) $countRow['completed'],
     ]);
 }
 
