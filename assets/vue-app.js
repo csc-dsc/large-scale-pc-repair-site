@@ -11,6 +11,7 @@
     login: 'cloudLogin',
     'admin-login': 'cloudLogin',
     'cloud-login': 'cloudLogin',
+    duty: 'duty',
     admin: 'admin',
     hub: 'hub',
     workbench: 'workbench',
@@ -306,7 +307,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     if (staff) {
       const role = staff.role || '';
       if (role === 'admin') return '/hub';
-      if (['staff', 'duty'].includes(role)) return '/workbench';
+      if (['staff', 'duty'].includes(role)) return staff.duty_gate ? '/workbench' : '/duty';
       if (tech) return '/tech';
       return '/owner';
     }
@@ -758,6 +759,81 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     `
   };
 
+  // 本场值班确认页：登录与值班码解耦后，干事点进工作台时由这里补第二因子。
+  // admin 与已带 duty_gate 的会话不重复问；补验成功刷新登录态后回 next 或工作台。
+  const DutyPage = {
+    props: ['staff', 'next'],
+    data() {
+      return {
+        dutyCode: '',
+        message: '',
+        busy: false
+      };
+    },
+    async mounted() {
+      const authState = await refreshAuthState({ guard: false });
+      const current = (authState && authState.staff) || this.staff || null;
+      if (!current) {
+        go('/cloud-login', true);
+        return;
+      }
+      if ((current.role || '') === 'admin' || current.duty_gate) {
+        go(this.next || '/workbench', true);
+      }
+    },
+    methods: {
+      async submit() {
+        if (this.busy) return;
+        const code = String(this.dutyCode || '').trim();
+        if (code.length < 4) {
+          this.message = '值班码至少 4 位';
+          return;
+        }
+        this.busy = true;
+        this.message = '';
+        const data = await api('fusion.staff.duty_verify', {
+          duty_code: code,
+          fingerprint: collectDeviceFingerprint()
+        });
+        this.busy = false;
+        if (!data.success) {
+          this.message = data.message || '值班码不正确';
+          return;
+        }
+        showGlobalMessage(data);
+        await refreshAuthState({ guard: false });
+        go(this.next || '/workbench');
+      },
+      // 上一个人没退出/账号登错时，不让人卡在补码页：就地清会话回登录页。
+      async switchAccount(event) {
+        if (this.busy) return;
+        this.busy = true;
+        await runWithButton(event.currentTarget, () => api('staff.logout', {}), '退出中...');
+        await refreshAuthState({ guard: false });
+        this.busy = false;
+        go('/cloud-login', true);
+      }
+    },
+    template: `
+      <main class="shell compact">
+        <section class="card">
+          <p class="eyebrow">// 本场值班确认</p>
+          <h1>值班码</h1>
+          <p class="muted">干事进工作台前需要验证本场活动值班码，码由当班负责人发放。</p>
+          <form class="form" @submit.prevent="submit">
+            <label>值班码
+              <input v-model="dutyCode" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="输入本场值班码" required>
+            </label>
+            <p v-if="message" class="notice danger">{{ message }}</p>
+            <button class="button primary" type="submit" :disabled="busy">{{ busy ? '验证中...' : '进入工作台' }}</button>
+          </form>
+          <p class="muted">换人操作请先退出当前账号。</p>
+          <button class="button" type="button" :disabled="busy" @click="switchAccount">退出并换账号</button>
+        </section>
+      </main>
+    `
+  };
+
   const AdminLoginPage = {
     data() {
       return {};
@@ -1116,9 +1192,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         return [this.activity.name, this.activity.activity_date, this.activity.location].filter(Boolean).join(' · ');
       },
       identityLine() {
+        // 技术员编号不再挂在顶栏小字上：编号是工牌卡面最底下那一行（见 TechPage 的 tech-id-card），
+        // 顶栏只留姓名与岗位，导航条保持干净。
         const parts = [this.staff?.display_name || ''];
         if (this.roleLabel) parts.push(this.roleLabel);
-        if (this.technician) parts.push('技术员 #' + this.technician.id);
         return parts.filter(Boolean).join(' · ');
       }
     },
@@ -1167,7 +1244,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <span class="entry-desc">活动 / 订单派发 / 技术员名册 / 值班码 / 接单统计</span>
               <span class="entry-arrow">→</span>
             </a>
-            <a v-if="hasTechnician" class="entry-card" href="#/tech">
+            <a v-if="hasTechnician" class="entry-card entry-card-tech" href="#/tech">
               <span class="entry-no">NO.02</span>
               <span class="entry-label">技术员工作台</span>
               <span class="entry-desc">扫码领单 · 开工留证 · 完工提交 · 历史记录</span>
@@ -2548,6 +2625,17 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       historyOrders() {
         return this.orders.filter((order) => !['assigned', 'repairing'].includes(order.status));
+      },
+      // 工牌「本场活动」信息条：技术员会话本身不带活动名，从手上的单里取一条，
+      // 没单就退回待接单池；都没有就留占位，不编造。
+      activityName() {
+        const order = this.orders[0] || this.pool[0] || null;
+        return (order && order.activity_name) || '—';
+      },
+      // 头像兜底：没有头像图就用姓名首字，切角框里不能空着。
+      avatarInitial() {
+        const name = String(this.technician?.display_name || '').trim();
+        return name ? name.slice(0, 1) : '技';
       }
     },
     methods: {
@@ -2980,8 +3068,19 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <p class="fy-login-hint">通行密钥 / 扫码 / 邮箱 / 手机号 · 未注册自动创建账号</p>
           <p class="muted">口令登录已停用。账号进不去（未注册 / 状态异常）请找现场负责人处理。</p>
         </section>
-        <section v-else class="card">
-          <h1>{{ technician.display_name }} 的维修单</h1>
+        <section v-else class="card tech-board">
+          <header class="tech-id-card">
+            <span class="tech-id-card__metal" aria-hidden="true"></span>
+            <span class="tech-id-card__gear" aria-hidden="true"></span>
+            <img class="tech-id-card__logo" src="assets/feiyang-logo.png" alt="飞扬俱乐部">
+            <p class="tech-id-card__club">飞扬俱乐部</p>
+            <p class="tech-id-card__role"><span class="tech-id-card__dash"></span>技 术 员<span class="tech-id-card__dash is-right"></span></p>
+            <div class="tech-id-card__avatar" aria-hidden="true"><span>{{ avatarInitial }}</span></div>
+            <p class="tech-id-card__field"><span class="k">姓名</span><span class="v">{{ technician.display_name }}</span></p>
+            <p class="tech-id-card__field" v-if="technician.campus"><span class="k">校区</span><span class="v">{{ technician.campus }}</span></p>
+            <p class="tech-id-card__field" v-else><span class="k">本场活动</span><span class="v">{{ activityName }}</span></p>
+            <p class="tech-id-card__serial">No.{{ technician.id }}</p>
+          </header>
           <div class="form-actions"><button class="button" type="button" @click="openScanner">扫二维码领取工单</button></div>
           <section class="tech-section">
             <div class="section-head"><h2>当前维修单</h2><span class="muted">{{ activeOrders.length }} 单</span></div>
@@ -4060,6 +4159,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     pickup: PickupSignPage,
     login: StaffLoginPage,
     adminLogin: AdminLoginPage,
+    duty: DutyPage,
     workbench: WorkbenchPage,
     intake: IntakePage,
     dispatch: DispatchPage,
@@ -4095,6 +4195,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             canUseOnsite: ['admin', 'staff', 'duty'].includes(staff?.role || ''),
             stations: stationsFor(staff)
           };
+        }
+        if (this.route.page === 'duty') {
+          return { staff, next: this.route.params.next || '' };
         }
         if (this.route.page === 'hub') {
           return {
@@ -4194,9 +4297,32 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           go('/tech', true);
           return;
         }
+        // 值班确认页：admin 与已带 duty_gate 的会话不重复问，直接回工作台；其余放行停留。
+        if (this.route.page === 'duty') {
+          const dutyStaff = this.auth.staff;
+          if (!dutyStaff) {
+            go('/cloud-login', true);
+            return;
+          }
+          if ((dutyStaff.role || '') === 'admin' || dutyStaff.duty_gate) {
+            go(this.route.params.next || '/workbench', true);
+          }
+          return;
+        }
         const staffPages = ['hub', 'workbench', 'intake', 'dispatch', 'service'];
         if (staffPages.includes(this.route.page) && !this.auth.staff) {
           go('/cloud-login', true);
+          return;
+        }
+        // 干事会话已存在但本场值班码未补：只挡干事岗位页（工作台与三个工位），
+        // 机主页 / 技术员页 / 登录页不受影响——值班码只回答「今天在不在这个工位」，
+        // 不拿来限制双身份账号走技术员那条线。
+        if (staffPages.includes(this.route.page)
+          && this.auth.staff
+          && (this.auth.staff.role || '') !== 'admin'
+          && !this.auth.staff.duty_gate) {
+          const currentPath = (window.location.hash || '').replace(/^#/, '');
+          go('/duty?next=' + encodeURIComponent(currentPath), true);
           return;
         }
         // 主页面只给 admin；其他身份进来直接送回自己的页面
@@ -4237,6 +4363,16 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     mounted() {
       window.FDX_REFRESH_AUTH = (options) => this.loadAuth(options);
       window.FDX_GET_AUTH = () => this.auth;
+      window.FDX_DUTY_NEEDED = () => {
+        // 补码页与登录页各自处理取码，不在这里抢跳（登录页 SSO 的 428 由它自己的 duty 中间页接）
+        if (this.route.page === 'duty' || this.route.page === 'cloudLogin') return;
+        if (!this.auth.staff) {
+          go('/cloud-login', true);
+          return;
+        }
+        const currentPath = (window.location.hash || '').replace(/^#/, '');
+        go('/duty?next=' + encodeURIComponent(currentPath), true);
+      };
       window.addEventListener('hashchange', this.syncRoute);
       if (!window.location.hash) {
         go('/', true);
@@ -4247,6 +4383,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       window.removeEventListener('hashchange', this.syncRoute);
       delete window.FDX_REFRESH_AUTH;
       delete window.FDX_GET_AUTH;
+      delete window.FDX_DUTY_NEEDED;
     },
     template: `
       <div>
