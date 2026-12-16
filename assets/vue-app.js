@@ -3496,7 +3496,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <div class="tech-el tech-el--cert"><span class="tech-el__cap">// CERT</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <div class="tech-el tech-el--no"><span class="tech-el__cap"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <span class="coin" aria-hidden="true"></span>
-                    <span class="silk is-coin">CR2032 · CMOS</span>
+                    <span class="silk is-coin">CR2032</span>
+                    <span class="silk is-cmos">CMOS · 3V</span>
                   </div>
                   <span class="sb-w is-t"></span>
                   <span class="sb-w is-b"></span>
