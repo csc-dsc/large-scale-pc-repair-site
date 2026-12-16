@@ -617,8 +617,6 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   };
 
   // 2026-12-16 工牌字块：一条信息＝一枚立在板上的实心块。
-  // 盒子尺寸就是文字包边尺寸；顶面 .tech-el__cap 承字并抬到 --el-z，
-  // 四片侧壁从板面 0 顶到 --el-z，侧视看到「铜脚 → 块身 → 字」的连续连接，不是悬空面板。
   const TechEl = {
     template: `
       <div class="tech-el">
@@ -3454,8 +3452,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <span class="hole" style="left:9px;top:370px"></span>
                     <span class="trace" style="left:20px;top:56px;width:180px"></span>
                     <span class="trace is-v" style="left:222px;top:64px;bottom:150px"></span>
-                    <span class="silk" style="left:16px;top:342px">FY-TECH · REV.2</span>
-                    <span class="silk" style="left:16px;top:356px;opacity:.6">PCB 4-LAYER · 1.6mm</span>
+                    <span class="silk" style="left:16px;top:344px">FY-TECH · REV.2</span>
+                    <span class="silk" style="left:16px;top:360px;opacity:.6">PCB 4-LAYER · 1.6mm</span>
                     <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN 0521</b><em>VOID IF BROKEN</em></span>
                     <div class="tech-el tech-el--club"><span class="tech-el__cap"><img class="tech-logo" src="assets/feiyang-logo.png" alt=""><span class="tech-club">飞扬俱乐部</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <div class="tech-el tech-el--role"><span class="tech-el__cap">// 技 术 员</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
@@ -3467,8 +3465,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <span class="pad" style="left:186px;top:336px"></span>
                     <span class="pad" style="left:206px;top:336px"></span>
                     <span class="dmat" aria-hidden="true"></span>
-                    <span class="silk" style="left:64px;top:304px">SN 0521</span>
-                    <span class="silk" style="left:64px;top:316px">JJ CAMPUS</span>
+                    <span class="silk" style="left:64px;top:302px">SN 0521</span>
+                    <span class="silk" style="left:64px;top:318px">JJ CAMPUS</span>
                   </div>
                   <span class="sb-w is-t"></span>
                   <span class="sb-w is-b"></span>
@@ -3495,7 +3493,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     </div>
                     <div class="tech-el tech-el--cert"><span class="tech-el__cap">// CERT</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <div class="tech-el tech-el--no"><span class="tech-el__cap"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
-                    <span class="coin" aria-hidden="true"></span>
+                    <span class="coin" aria-hidden="true"><i class="coin__edge is-e1"></i><i class="coin__edge is-e2"></i><i class="coin__edge is-e3"></i><i class="coin__edge is-e4"></i><i class="coin__top"></i><i class="coin__tab"></i></span>
                     <span class="silk is-coin">CR2032</span>
                     <span class="silk is-cmos">CMOS</span>
                   </div>
@@ -3517,39 +3515,60 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
 
   
   <div class="hwz-fan hwz-fan--a">
+    <span class="hwz-fan__cast"></span>
+    <span class="hwz-fan__seat"></span>
+    <span class="hwz-fan__well"></span>
     <span class="hwz-fan__shroud"></span>
-    <span class="hwz-fan__rotor"></span>
+    <span class="hwz-fan__rotor-wrap"><span class="hwz-fan__rotor"></span></span>
     <span class="hwz-fan__hub"></span>
     <span class="hwz-fan__screw hwz-fan__screw--a1"></span>
     <span class="hwz-fan__screw hwz-fan__screw--a2"></span>
-    <span class="hwz-fan__outlet hwz-fan__outlet--left"></span>
+    <span class="hwz-fan__vo"><i></i><i></i><i></i></span>
+    <span class="hwz-fan__air"><i></i><i></i><i></i></span>
   </div>
   <div class="hwz-fan hwz-fan--b">
+    <span class="hwz-fan__cast"></span>
+    <span class="hwz-fan__seat"></span>
+    <span class="hwz-fan__well"></span>
     <span class="hwz-fan__shroud"></span>
-    <span class="hwz-fan__rotor"></span>
+    <span class="hwz-fan__rotor-wrap"><span class="hwz-fan__rotor"></span></span>
     <span class="hwz-fan__hub"></span>
     <span class="hwz-fan__screw hwz-fan__screw--b1"></span>
     <span class="hwz-fan__screw hwz-fan__screw--b2"></span>
-    <span class="hwz-fan__outlet hwz-fan__outlet--right"></span>
+    <span class="hwz-fan__vo"><i></i><i></i><i></i></span>
+    <span class="hwz-fan__air"><i></i><i></i><i></i></span>
   </div>
 
   
   <div class="hwz-vapor">
+    <span class="hwz-vapor__cast"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--t"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--b"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--l"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--r"></span>
     <span class="hwz-vapor__plate"></span>
     <span class="hwz-vapor__pipe hwz-vapor__pipe--a"></span>
     <span class="hwz-vapor__pipe hwz-vapor__pipe--b"></span>
+    <b class="hwz-vapor__mark">VAPOR CHAMBER</b>
   </div>
 
   
   <div class="hwz-grille">
+    <span class="hwz-grille__cast"></span>
+    <span class="hwz-grille__w hwz-grille__w--t"></span>
+    <span class="hwz-grille__w hwz-grille__w--b"></span>
+    <span class="hwz-grille__w hwz-grille__w--l"></span>
+    <span class="hwz-grille__w hwz-grille__w--r"></span>
+    <span class="hwz-grille__body"></span>
     <span class="hwz-grille__slats"></span>
+    <span class="hwz-grille__air"><i></i><i></i><i></i></span>
   </div>
 
   
-  <span class="hwz-stud hwz-stud--tl"></span>
-  <span class="hwz-stud hwz-stud--tr"></span>
-  <span class="hwz-stud hwz-stud--bl"></span>
-  <span class="hwz-stud hwz-stud--br"></span>
+  <span class="hwz-stud hwz-stud--tl"><i></i></span>
+  <span class="hwz-stud hwz-stud--tr"><i></i></span>
+  <span class="hwz-stud hwz-stud--bl"><i></i></span>
+  <span class="hwz-stud hwz-stud--br"><i></i></span>
 
 </div>
                   </div>
@@ -3569,10 +3588,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
 <div class="stz-d" aria-hidden="true">
 
   
-  <div class="stz-rslot">
-    <span class="stz-rslot__clip stz-rslot__clip--l"></span>
-    <span class="stz-rslot__clip stz-rslot__clip--r"></span>
-  </div>
+  <div class="stz-rslot"></div>
   <div class="stz-ram">
     <span class="stz-ram__wall stz-ram__wall--b"></span>
     <span class="stz-ram__wall stz-ram__wall--l"></span>
@@ -3605,8 +3621,13 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       </span>
       <span class="stz-ram__fingers stz-ram__fingers--a"></span>
       <span class="stz-ram__fingers stz-ram__fingers--b"></span>
+      <span class="stz-ram__notch"></span>
     </span>
   </div>
+
+  
+  <span class="stz-rslot__clip stz-rslot__clip--l"></span>
+  <span class="stz-rslot__clip stz-rslot__clip--r"></span>
 
   
   <div class="stz-wslot"></div>
@@ -3617,6 +3638,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     <span class="stz-wifi__wall stz-wifi__wall--f"></span>
     <span class="stz-wifi__top">
       <span class="stz-wifi__shield">
+        <b class="stz-wifi__mark">WLAN</b>
         <span class="stz-chip stz-wifi__chip stz-wifi__chip--main">
           <span class="stz-chip__wall stz-chip__wall--b"></span>
           <span class="stz-chip__wall stz-chip__wall--l"></span>
@@ -3626,8 +3648,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       </span>
       <span class="stz-wifi__xtal"></span>
       <span class="stz-wifi__pad"></span>
+      <span class="stz-wifi__ipex stz-wifi__ipex--a"></span>
+      <span class="stz-wifi__ipex stz-wifi__ipex--b"></span>
       <span class="stz-wifi__fingers stz-wifi__fingers--a"></span>
       <span class="stz-wifi__fingers stz-wifi__fingers--b"></span>
+      <span class="stz-wifi__key"></span>
       <span class="stz-wifi__screw"></span>
     </span>
   </div>
@@ -3672,7 +3697,39 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   </div>
 
   
-  <div class="stz-stud stz-stud--a">
+
+  <div class="stz-caps">
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+  </div>
+
+  <div class="stz-hdr">
+    <span class="stz-hdr__body"></span>
+    <i></i><i></i><i></i><i></i><i></i>
+    <i></i><i></i><i></i><i></i><i></i>
+  </div>
+
+  <div class="stz-bios">
+    <span class="stz-bios__top"><b>BIOS</b></span>
+  </div>
+
+  <div class="stz-jmp">
+    <span class="stz-jmp__pin stz-jmp__pin--a"></span>
+    <span class="stz-jmp__pin stz-jmp__pin--b"></span>
+    <span class="stz-jmp__cap"></span>
+  </div>
+
+  <div class="stz-sata">
+    <span class="stz-sata__body"></span>
+    <span class="stz-sata__slot stz-sata__slot--a"></span>
+    <span class="stz-sata__slot stz-sata__slot--b"></span>
+  </div>
+
+    <div class="stz-stud stz-stud--a">
     <span class="stz-stud__wall stz-stud__wall--b"></span>
     <span class="stz-stud__wall stz-stud__wall--l"></span>
     <span class="stz-stud__wall stz-stud__wall--f"></span>
@@ -3701,8 +3758,13 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   <span class="stz-silk stz-silk--ram">DDR5-4800</span>
   <span class="stz-silk stz-silk--wifi">M.2_1</span>
   <span class="stz-silk stz-silk--keym">KEY M</span>
+  <span class="stz-silk stz-silk--keye">KEY E</span>
   <span class="stz-silk stz-silk--ssd">2280</span>
   <span class="stz-silk stz-silk--m2">M2</span>
+  <span class="stz-silk stz-silk--jfp">JFP1</span>
+  <span class="stz-silk stz-silk--bios">ROM</span>
+  <span class="stz-silk stz-silk--sata">SATA</span>
+  <span class="stz-silk stz-silk--cap">16V 100µF</span>
 </div>
                   </div>
                   <span class="sb-w is-t"></span>
@@ -3712,61 +3774,54 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                   <div class="sb-bot"></div>
                 </div>
 <div class="flowz flowz--a" aria-hidden="true">
-  <div class="flowz-sweep">
-    <i class="flowz-sweep__band flowz-sweep__band--a"></i>
-  </div>
-  <div class="flowz-traces">
-    <span class="flowz-trace flowz-trace--a">
-      <span class="flowz-trace__line"></span>
-      <span class="flowz-trace__dot"></span>
-    </span>
-  </div>
-  <div class="flowz-edge"></div>
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--a"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--a-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--a-bus"></span>
+  <span class="flowz-via flowz-via--a1"></span>
+  <span class="flowz-via flowz-via--a2"></span>
+  <span class="flowz-via flowz-via--a3"></span>
+  <span class="flowz-electron flowz-electron--a1"></span>
+  <span class="flowz-electron flowz-electron--a2"></span>
+  <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--a"></span>
 </div>
 
 
 <div class="flowz flowz--b" aria-hidden="true">
-  <div class="flowz-sweep">
-    <i class="flowz-sweep__band flowz-sweep__band--b"></i>
-  </div>
-  <div class="flowz-traces">
-    <span class="flowz-trace flowz-trace--b">
-      <span class="flowz-trace__line"></span>
-      <span class="flowz-trace__dot"></span>
-    </span>
-  </div>
-  <div class="flowz-edge"></div>
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--b"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--b-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--b-bus"></span>
+  <span class="flowz-via flowz-via--b1"></span>
+  <span class="flowz-via flowz-via--b2"></span>
+  <span class="flowz-electron flowz-electron--b1"></span>
+  <span class="flowz-electron flowz-electron--b2"></span>
+  <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--b"></span>
 </div>
 
 
 <div class="flowz flowz--c" aria-hidden="true">
-  <div class="flowz-sweep">
-    <i class="flowz-sweep__band flowz-sweep__band--c"></i>
-  </div>
-  <div class="flowz-traces">
-    <span class="flowz-trace flowz-trace--c">
-      <span class="flowz-trace__line"></span>
-      <span class="flowz-trace__dot"></span>
-    </span>
-  </div>
-  <div class="flowz-edge"></div>
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--c"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--c-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--c-bus"></span>
+  <span class="flowz-via flowz-via--c1"></span>
+  <span class="flowz-via flowz-via--c2"></span>
+  <span class="flowz-electron flowz-electron--c1"></span>
+  <span class="flowz-electron flowz-electron--c2"></span>
+  <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--c"></span>
 </div>
 
 
 <div class="flowz flowz--d" aria-hidden="true">
-  <div class="flowz-sweep">
-    <i class="flowz-sweep__band flowz-sweep__band--d"></i>
-  </div>
-  <div class="flowz-traces">
-    <span class="flowz-trace flowz-trace--d">
-      <span class="flowz-trace__line"></span>
-      <span class="flowz-trace__dot"></span>
-    </span>
-  </div>
-  <div class="flowz-edge"></div>
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--d"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--d-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--d-bus"></span>
+  <span class="flowz-via flowz-via--d1"></span>
+  <span class="flowz-via flowz-via--d2"></span>
+  <span class="flowz-electron flowz-electron--d1"></span>
+  <span class="flowz-electron flowz-electron--d2"></span>
+  <span class="flowz-edge"></span>
   <span class="flowz-lamp flowz-lamp--d"></span>
 </div>
               </header>
