@@ -3454,7 +3454,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <span class="trace is-v" style="left:222px;top:64px;bottom:150px"></span>
                     <span class="silk" style="left:16px;top:344px">FY-TECH · REV.2</span>
                     <span class="silk" style="left:16px;top:360px;opacity:.6">PCB 4-LAYER · 1.6mm</span>
-                    <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN 0521</b><em>VOID IF BROKEN</em></span>
+                    <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN {{ techNo.replace('NO.','') }}</b><em>VOID IF BROKEN</em></span>
                     <div class="tech-el tech-el--club"><span class="tech-el__cap"><img class="tech-logo" src="assets/feiyang-logo.png" alt=""><span class="tech-club">飞扬俱乐部</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <div class="tech-el tech-el--role"><span class="tech-el__cap">// 技 术 员</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <div class="tech-el tech-el--name"><span class="tech-el__cap">{{ technician.display_name }}</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
@@ -3465,8 +3465,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <span class="pad" style="left:186px;top:336px"></span>
                     <span class="pad" style="left:206px;top:336px"></span>
                     <span class="dmat" aria-hidden="true"></span>
-                    <span class="silk" style="left:64px;top:302px">SN 0521</span>
-                    <span class="silk" style="left:64px;top:318px">JJ CAMPUS</span>
+                    <span class="silk" style="left:64px;top:302px">SN {{ techNo.replace('NO.','') }}</span>
+                    <span class="silk" style="left:64px;top:318px">{{ technician.campus || '' }}</span>
                   </div>
                   <span class="sb-w is-t"></span>
                   <span class="sb-w is-b"></span>
@@ -3773,88 +3773,71 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                   <span class="sb-w is-r"></span>
                   <div class="sb-bot"></div>
                 </div>
-<div class="flowz flowz--a" aria-hidden="true">
-  <svg class="flowz-svg" viewBox="0 0 232 392" preserveAspectRatio="none">
+<div class="fx" aria-hidden="true">
+  <svg class="fx-svg" viewBox="0 0 720 405" preserveAspectRatio="none">
     <defs>
-      <path id="fza1" d="M12 382 H150 V302 H218 V252"/>
-      <path id="fza2" d="M12 300 H96 V236"/>
+      <linearGradient id="fxTrail" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#ffce8a" stop-opacity="0"/>
+        <stop offset="1" stop-color="#ffce8a" stop-opacity=".55"/>
+      </linearGradient>
+      
+      <path id="fxPath" d="M10 398 H236 V314 H250 V300 H446 V314 H466 V360 H492 V388 H690 L706 380 V244 L690 236 H642 V170 H474 V124 H344 V116 H246 V56 L232 40 H32 L14 56 V120 L10 140 Z"/>
     </defs>
-    <use href="#fza1" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fza1" class="flowz-tr flowz-tr--core"/>
-    <use href="#fza2" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fza2" class="flowz-tr flowz-tr--core"/>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="7.4s" repeatCount="indefinite"><mpath href="#fza1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="7.4s" begin="-3.7s" repeatCount="indefinite"><mpath href="#fza1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="5.2s" begin="-1.1s" repeatCount="indefinite"><mpath href="#fza2"/></animateMotion></g>
+
+    
+    <use class="fx-main fx-main--glow" href="#fxPath"/>
+    <use class="fx-main fx-main--core" href="#fxPath"/>
+
+    
+    <path class="fx-branch" d="M236 314 V278 H248"/>
+    <path class="fx-branch" d="M446 314 V290 H430"/>
+    <path class="fx-branch" d="M492 360 H480 V354"/>
+    <path class="fx-branch" d="M642 170 H658 V152"/>
+    <path class="fx-branch" d="M526 170 V152"/>
+    <path class="fx-branch" d="M344 124 V104"/>
+    <path class="fx-branch" d="M246 116 H236 V104"/>
+    <path class="fx-branch" d="M400 300 V282 H424"/>
+
+    
+    <circle class="fx-anchor" cx="28"  cy="30"  r="1" data-t=".tech-el--club"/>
+    <circle class="fx-anchor" cx="344" cy="61"  r="1" data-t=".tech-el--no"/>
+    <circle class="fx-anchor" cx="526" cy="94"  r="1" data-t=".hwz-fan--a"/>
+    <circle class="fx-anchor" cx="650" cy="94"  r="1" data-t=".hwz-fan--b"/>
+    <circle class="fx-anchor" cx="348" cy="278" r="1" data-t=".stz-ram"/>
+    <circle class="fx-anchor" cx="520" cy="381" r="1" data-t=".stz-ssd"/>
+    <circle class="fx-anchor" cx="500" cy="354" r="1" data-t=".stz-sata"/>
+    <circle class="fx-anchor" cx="692" cy="378" r="1" data-t=".stz-stud--d"/>
+    <circle class="fx-anchor" cx="702" cy="232" r="1" data-t=".hwz-stud--br"/>
+
+    
+    <g class="fx-dot" data-ph="0" data-dur="12">
+      <ellipse class="fx-dot__trail" cx="-14" cy="0" rx="20" ry="2.6"/>
+      <circle class="fx-dot__halo" r="7.5"/><circle class="fx-dot__core" r="2.6"/>
+    </g>
+    <g class="fx-dot" data-ph="0.34" data-dur="11.4">
+      <ellipse class="fx-dot__trail" cx="-11" cy="0" rx="15" ry="2.1"/>
+      <circle class="fx-dot__halo" r="6"/><circle class="fx-dot__core" r="2.1"/>
+    </g>
+    <g class="fx-dot" data-ph="0.67" data-dur="12.8">
+      <ellipse class="fx-dot__trail" cx="-9" cy="0" rx="12" ry="1.8"/>
+      <circle class="fx-dot__halo" r="5"/><circle class="fx-dot__core" r="1.8"/>
+    </g>
   </svg>
-  <span class="flowz-via flowz-via--a1"></span>
-  <span class="flowz-via flowz-via--a2"></span>
-  <span class="flowz-via flowz-via--a3"></span>
-  <span class="flowz-edge"></span>
-  <span class="flowz-lamp flowz-lamp--a"></span>
-</div>
 
+  
+  <span class="fx-via" style="left:236px;top:314px"></span>
+  <span class="fx-via" style="left:446px;top:314px"></span>
+  <span class="fx-via" style="left:466px;top:360px"></span>
+  <span class="fx-via" style="left:492px;top:388px"></span>
+  <span class="fx-via" style="left:706px;top:244px"></span>
+  <span class="fx-via" style="left:642px;top:236px"></span>
+  <span class="fx-via" style="left:474px;top:170px"></span>
+  <span class="fx-via" style="left:474px;top:124px"></span>
+  <span class="fx-via" style="left:246px;top:116px"></span>
+  <span class="fx-via" style="left:232px;top:40px"></span>
 
-<div class="flowz flowz--b" aria-hidden="true">
-  <svg class="flowz-svg" viewBox="0 0 224 250" preserveAspectRatio="none">
-    <defs>
-      <path id="fzb1" d="M12 238 H192 V196 H120 V150"/>
-      <path id="fzb2" d="M12 120 H170 V78"/>
-    </defs>
-    <use href="#fzb1" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fzb1" class="flowz-tr flowz-tr--core"/>
-    <use href="#fzb2" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fzb2" class="flowz-tr flowz-tr--core"/>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.4s" repeatCount="indefinite"><mpath href="#fzb1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.4s" begin="-3.2s" repeatCount="indefinite"><mpath href="#fzb1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="5.6s" begin="-2.4s" repeatCount="indefinite"><mpath href="#fzb2"/></animateMotion></g>
-  </svg>
-  <span class="flowz-via flowz-via--b1"></span>
-  <span class="flowz-via flowz-via--b2"></span>
-  <span class="flowz-edge"></span>
-  <span class="flowz-lamp flowz-lamp--b"></span>
-</div>
-
-
-<div class="flowz flowz--c" aria-hidden="true">
-  <svg class="flowz-svg" viewBox="0 0 264 238" preserveAspectRatio="none">
-    <defs>
-      <path id="fzc1" d="M12 144 H236 V84 H170 V40"/>
-      <path id="fzc2" d="M12 210 H190 V160"/>
-    </defs>
-    <use href="#fzc1" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fzc1" class="flowz-tr flowz-tr--core"/>
-    <use href="#fzc2" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fzc2" class="flowz-tr flowz-tr--core"/>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.8s" repeatCount="indefinite"><mpath href="#fzc1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="6.8s" begin="-3.4s" repeatCount="indefinite"><mpath href="#fzc1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="5.4s" begin="-0.8s" repeatCount="indefinite"><mpath href="#fzc2"/></animateMotion></g>
-  </svg>
-  <span class="flowz-via flowz-via--c1"></span>
-  <span class="flowz-via flowz-via--c2"></span>
-  <span class="flowz-edge"></span>
-  <span class="flowz-lamp flowz-lamp--c"></span>
-</div>
-
-
-<div class="flowz flowz--d" aria-hidden="true">
-  <svg class="flowz-svg" viewBox="0 0 488 155" preserveAspectRatio="none">
-    <defs>
-      <path id="fzd1" d="M12 142 H228 V96 H410 V60"/>
-      <path id="fzd2" d="M12 56 H200 V104"/>
-    </defs>
-    <use href="#fzd1" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fzd1" class="flowz-tr flowz-tr--core"/>
-    <use href="#fzd2" class="flowz-tr flowz-tr--glow"/>
-    <use href="#fzd2" class="flowz-tr flowz-tr--core"/>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="5.8s" repeatCount="indefinite"><mpath href="#fzd1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="6"/><circle class="flowz-e__core" r="2.1"/><animateMotion dur="5.8s" begin="-2.9s" repeatCount="indefinite"><mpath href="#fzd1"/></animateMotion></g>
-    <g class="flowz-e"><circle class="flowz-e__halo" r="5"/><circle class="flowz-e__core" r="1.9"/><animateMotion dur="4.8s" begin="-1.6s" repeatCount="indefinite"><mpath href="#fzd2"/></animateMotion></g>
-  </svg>
-  <span class="flowz-via flowz-via--d1"></span>
-  <span class="flowz-via flowz-via--d2"></span>
-  <span class="flowz-edge"></span>
-  <span class="flowz-lamp flowz-lamp--d"></span>
+  
+  <span class="fx-edge"></span>
 </div>
               </header>
                 </div>
@@ -5180,4 +5163,96 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       </div>
     `
   }).component('TechEl', TechEl).component('Topbar', Topbar).component('RoleSwitcher', RoleSwitcher).component('CurrentOrdersPanel', CurrentOrdersPanel).mount('#vueApp');
+})();
+
+// 2026-12-16 电路驱动（v10.2）
+// 两件事：
+//   ① 电流位置——rAF 逐帧用 getPointAtLength 求点，写 transform。不用 SMIL：
+//      实测 <animateMotion>+<mpath> 在 Edge（CLI 无头与真实窗口都试过）里停在起点不启动，
+//      结构、命名空间、href 全部正确也不动，不再纠缠这条死路。
+//   ② 器件反应——采样「锚点坐标 → 通路最近点」得相位，换算成器件自身的 --fx-d（负延迟）。
+//      器件动画周期固定 12s，等于主电流一圈，于是电流到位那一刻正好是关键帧 0%。
+// 相位用挂钟算，不用 rAF 时间戳：后台标签页 rAF 会停，恢复后不会从旧相位突然跳。
+// 同一份文件两处用：构建时追加进线上 vue-app.js；本地预览页用 <script src> 直接引。
+(function () {
+  var T = 12; // 秒，主线一圈，也是器件动效周期
+  var plates = [];
+
+  function mount(plate) {
+    var path = plate.querySelector('#fxPath') || plate.querySelector('.fx-main--core');
+    if (!path || !path.getTotalLength) return null;
+    var len = path.getTotalLength();
+    if (!len) return null;
+    var dots = [].slice.call(plate.querySelectorAll('.fx-dot')).map(function (g) {
+      return {
+        el: g,
+        ph: parseFloat(g.getAttribute('data-ph')) || 0,
+        dur: (parseFloat(g.getAttribute('data-dur')) || T) * 1000
+      };
+    });
+    var anchors = [].slice.call(plate.querySelectorAll('.fx-anchor')).map(function (a) {
+      var tx = parseFloat(a.getAttribute('cx')), ty = parseFloat(a.getAttribute('cy'));
+      var best = 0, bd = 1e9;
+      for (var s = 0; s <= len; s += 2) {
+        var p = path.getPointAtLength(s);
+        var d = (p.x - tx) * (p.x - tx) + (p.y - ty) * (p.y - ty);
+        if (d < bd) { bd = d; best = s; }
+      }
+      return { sel: a.getAttribute('data-t'), u: best / len };
+    });
+    return { node: plate, path: path, len: len, dots: dots, anchors: anchors, bound: false };
+  }
+
+  function bindAnchors(m) {
+    if (m.bound) return;
+    m.bound = true;
+    for (var j = 0; j < m.anchors.length; j++) {
+      var a = m.anchors[j];
+      if (!a.sel) continue;
+      var el = m.node.querySelector(a.sel);
+      if (!el) continue;
+      el.style.setProperty('--fx-d', (a.u * T - T).toFixed(2) + 's');
+      el.setAttribute('data-fx-bound', '1');
+    }
+  }
+
+  function scan() {
+    var nodes = document.querySelectorAll('.tech-plate');
+    plates = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var m = mount(nodes[i]);
+      if (m) plates.push(m);
+    }
+  }
+
+  var t0 = 0, lastScan = 0;
+  function tick(ts) {
+    if (!t0) t0 = Date.now();
+    if (ts - lastScan > 3000) { lastScan = ts; scan(); }
+    var now = Date.now() - t0;
+
+    for (var k = 0; k < plates.length; k++) {
+      var m = plates[k];
+      if (!document.body.contains(m.node)) { plates = []; break; }
+      bindAnchors(m);
+      for (var i = 0; i < m.dots.length; i++) {
+        var d = m.dots[i];
+        var u = ((now % d.dur) / d.dur + d.ph) % 1;
+        var total = u * m.len;
+        var p = m.path.getPointAtLength(total);
+        var q = m.path.getPointAtLength(Math.max(0, total - 5));
+        var ang = Math.atan2(p.y - q.y, p.x - q.x) * 180 / Math.PI;
+        d.el.setAttribute('transform',
+          'translate(' + Math.round(p.x * 100) / 100 + ',' + Math.round(p.y * 100) / 100 +
+          ') rotate(' + Math.round(ang * 10) / 10 + ')');
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // 首帧同步跑一次：无头浏览器 / 后台标签页里 rAF 可能整段不调度，
+  // 至少电流要出现在通路上，而不是堆在 (0,0) 被裁掉。
+  scan();
+  tick(0);
+  requestAnimationFrame(tick);
 })();
