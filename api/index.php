@@ -743,9 +743,22 @@ function fdx_route_technician_orders(): never
     }
     $technician = fdx_require_technician();
     $status = $_GET['status'] ?? '';
+    // 2026-12-16：技术员页原先只按 technician_id 过滤，上一场（如 12.5 望江大修）的已完成单
+    // 会一直挂在本场工作台上，本场活动反而看不出来。活动口径与 5 号位取机复核、后台统计一致：
+    // 只取当前活动的单（is_current = 1 AND status = 'active'）。
+    // scope=all 是显式的往期出口：要查历史单必须自己切，不默认混进当前工作台。
+    $scope = (string) ($_GET['scope'] ?? '');
+    $scopeAll = $scope === 'all';
+    $pdo = fdx_db();
+    $activity = fdx_active_activity($pdo);
 
     $where = "a.technician_id = :technician_id";
     $params = [':technician_id' => $technician['id']];
+    // 没有配置当前活动（非大修期 / 刚清空）时不做活动过滤：与值班码同一降级口径，
+    // 宁可让人看到自己名下的单，也不给一片空白。
+    if (!$scopeAll && $activity) {
+        $where .= " AND act.is_current = 1 AND act.status = 'active'";
+    }
     if ($status !== '') {
         $where .= " AND o.status = :status";
         $params[':status'] = $status;
@@ -754,7 +767,7 @@ function fdx_route_technician_orders(): never
     }
     $where .= " AND o.deleted_at IS NULL";
 
-    $stmt = fdx_db()->prepare("
+    $stmt = $pdo->prepare("
         SELECT
             o.id,
             o.order_no,
@@ -809,8 +822,6 @@ function fdx_route_technician_orders(): never
 
     // 本活动待接单池：技术员可见还有哪些单没人接（只读，不改变派单权限）
     $pool = [];
-    $pdo = fdx_db();
-    $activity = fdx_active_activity($pdo);
     if ($activity) {
         $stmt = $pdo->prepare("
             SELECT o.id, o.order_no, o.station_no, o.status, o.customer_name,
@@ -831,7 +842,18 @@ function fdx_route_technician_orders(): never
         $pool = $stmt->fetchAll();
     }
 
-    fdx_json(true, ['orders' => $orders, 'pool' => $pool]);
+    // activity / scope 一并回传：前端要靠它区分「本场没单」和「往期视图」，并显示本场活动名。
+    fdx_json(true, [
+        'orders' => $orders,
+        'pool' => $pool,
+        'scope' => $scopeAll ? 'all' : 'current',
+        'activity' => $activity ? [
+            'id' => (int) $activity['id'],
+            'name' => $activity['name'],
+            'activity_date' => $activity['activity_date'],
+            'location' => $activity['location'],
+        ] : null,
+    ]);
 }
 
 function fdx_route_activities_list(): never
