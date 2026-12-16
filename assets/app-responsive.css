@@ -1,0 +1,451 @@
+/* ==========================================================================
+   飞扬大修网页版 · 响应式追加补丁（app.css.patch.css）
+   --------------------------------------------------------------------------
+   用法：本文件为追加式补丁，不改动、不删除原 app.css 任何规则。
+   合并时把本文件内容整体追加到 assets/app.css 末尾（或在 index.html 中
+   app.css 之后再引一次本文件），靠层叠顺序覆盖原规则。
+
+   视觉保留：飞扬红 #ff5340、工业风切角、mono 编号标签、深浅主题变量全部
+   沿用 :root 既有值；本补丁只调布局（栏数、换行、溢出、尺寸兜底）。
+
+   断点顺序（由宽到窄）：1180 → 900 → 720 → 680 → 480。
+   原文件已有 900 / 680 / 640 / 560 块；本补丁补齐 901–1280 中间态，
+   并在 680 块对齐原单列值，避免后写入的规则覆盖原窄屏布局。
+
+   兼容性：
+   - minmax(0, 1fr)：Grid 原生，Chrome/Edge/Firefox/Safari 12+ 支持。
+   - overflow-x: clip 先写 hidden 兜底，老浏览器取 hidden。
+   - 不使用容器查询；全部走视口媒体查询，兼容旧版内置 WebView。
+   - 字号/尺寸如用 clamp()，先给固定值再叠 clamp，老浏览器回退固定值。
+   对应诊断：见同目录《响应式诊断.md》P1–P15。
+   ========================================================================== */
+
+
+/* --------------------------------------------------------------------------
+   0. 全局安全网（不限宽度）
+   -------------------------------------------------------------------------- */
+
+/* P15 禁止整页横向滚动：局部宽格在面板内消化，不把 body 顶出横向滚动条 */
+body {
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* 图片 / 画布 / 视频不超出所在卡片（签名板、留证图、二维码通用） */
+img, canvas, video {
+  max-width: 100%;
+}
+
+/* Grid/Flex 常见子项补 min-width: 0，防止长内容撑破列宽 */
+.ops-panel,
+.admin-panel,
+.admin-column,
+.queue-card-main,
+.queue-problem {
+  min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   1. 桌面后台 / 工作台表格：容器内横向滚动兜底（诊断 P1 / P2 / P3）
+   策略：901–1180px 中间态保留桌面列结构，外层容器 overflow-x: auto，
+   行/表头锁定列地板宽度；≤900px 解除地板，沿用原文件“表头隐藏、行转卡片”。
+   列地板数值来自诊断文档第 2 节测算。
+   -------------------------------------------------------------------------- */
+
+/* 表格外层容器：窄于地板时在容器内左右滑动，不顶出整页。
+   .admin-deletions 自身不带 .admin-table 类，需一并列入（vue-app.js 3638）。 */
+.admin-table,
+.admin-deletions {
+  overflow-x: auto;
+  min-width: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 当前大修表（6 列）地板 ≈ 578px：编号/状态/机主/设备/技术员/操作 */
+.current-orders-table .table-head,
+.current-orders-table .table-row {
+  min-width: 578px;
+}
+
+/* 后台订单表（7 列）地板 ≈ 582px：编号/状态/机主/设备/技术员/留证/操作 */
+.admin-orders-table .table-head,
+.admin-orders-table .table-row {
+  min-width: 582px;
+}
+
+/* 后台删除记录表（6 列）地板 ≈ 644px：时间/动作/工单/机主/操作人/说明 */
+.admin-deletions .table-head,
+.admin-deletions .table-row {
+  min-width: 644px;
+}
+
+/* 接单统计表（7 列）地板 ≈ 690px：排名/ID/技术员/校区/手机号/接单量/时长 */
+.stats-head,
+.stats-row {
+  min-width: 690px;
+}
+
+
+/* ==========================================================================
+   2. 中间态断点 ≤1180px：补齐 901–1280 空档的两栏/多栏降级
+   ========================================================================== */
+@media (max-width: 1180px) {
+
+  /* P7 工作台 Hero：左右两栏改上下堆叠，右栏统计格不再挤压左侧标题 */
+  .ops-hero {
+    grid-template-columns: 1fr;
+  }
+
+  /* P7 统计四格先降两格，避免 681–768px 四格挤成一条、30px 数字贴边 */
+  .queue-snapshot {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* P5 工作台主栏 + 320px 侧栏：中宽屏堆叠，主栏不再被固定侧栏压窄 */
+  .ops-layout {
+    grid-template-columns: 1fr;
+  }
+
+  /* P6 队列卡片：主栏 + 260px 操作栏堆叠，操作按钮落到卡片下部 */
+  .queue-card {
+    grid-template-columns: 1fr;
+  }
+  /* 操作栏分隔线由左侧改到顶部，与原 680px 写法一致 */
+  .queue-actions {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-left: 0;
+    padding-top: 14px;
+  }
+
+  /* P4 后台左右分栏：活动列表不再固定占 260px，与右侧订单区上下排 */
+  .admin-split {
+    grid-template-columns: 1fr;
+  }
+
+  /* P8 后台搜索栏四列先降两列，下拉框/输入框不再被压到 80px 宽 */
+  .admin-search-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* P8 统计工具栏四列先降两列 */
+  .stats-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* P12 详情字段三格先降两格，字段值不再频繁折行 */
+  .detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
+/* ==========================================================================
+   3. 断点 ≤900px：中窄屏再降级；同时解除桌面表格列地板
+   ========================================================================== */
+@media (max-width: 900px) {
+
+  /* P1/P2/P3 表格转卡片：min-width 归零，否则 2 列/1 列行仍被地板顶出滚动条 */
+  .current-orders-table .table-head,
+  .current-orders-table .table-row,
+  .admin-orders-table .table-head,
+  .admin-orders-table .table-row,
+  .admin-deletions .table-head,
+  .admin-deletions .table-row,
+  .stats-head,
+  .stats-row {
+    min-width: 0;
+  }
+
+  /* P4 后台左导航落到内容上方，不再占 180px 侧栏；导航项两列排 */
+  .admin-layout {
+    grid-template-columns: 1fr;
+  }
+  .admin-nav {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* P8 搜索栏 / 统计工具栏收单列，字段纵向排列 */
+  .admin-search-bar {
+    grid-template-columns: 1fr;
+  }
+  .stats-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  /* 通用工具栏（编号搜索 / 状态下拉 / 刷新）收单列 */
+  .toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  /* P11 状态页签三列降两列，标签与数字徽标不再挤成一团 */
+  .status-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* P9 岗位流转行降两列：编号 + 标题在上行，计数与进入按钮落第二行 */
+  .flow-step {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .step-count {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: center;
+  }
+  .station-enter {
+    grid-column: 2;
+    grid-row: 2;
+    width: fit-content;
+  }
+
+  /* P10 技术员选择行降两列：姓名在上，校区/单数标签落第二行 */
+  .tech-picker-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tech-picker-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+
+  /* P13 顶栏 / 卡片头允许换行，身份切换链接不压相邻文字 */
+  .topbar,
+  .topbar-actions,
+  .ops-topbar,
+  .queue-head,
+  .section-head {
+    flex-wrap: wrap;
+  }
+  /* 队列计数块取消 140px 最小宽，窄屏可收缩 */
+  .queue-counter {
+    min-width: 0;
+  }
+}
+
+
+/* ==========================================================================
+   4. 断点 ≤720px：顶栏整条换行（原文件 560px 才换行，提前到 720）
+   ========================================================================== */
+@media (max-width: 720px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
+
+
+/* ==========================================================================
+   5. 断点 ≤680px：对齐原文件 680 块的单列布局
+   说明：本补丁追加在原文件之后，上面 1180/900 规则在 680 以下仍然命中，
+   这里逐条恢复原窄屏取值，避免后写入覆盖原单列设计。
+   ========================================================================== */
+@media (max-width: 680px) {
+
+  /* 原 680 块：主体两栏与表单网格全部转单列 */
+  .panel-grid,
+  .number-grid,
+  .form-grid.two,
+  .form-grid.three,
+  .form-strip,
+  .checkbox-grid,
+  .admin-layout,
+  .admin-split,
+  .ops-hero,
+  .ops-layout,
+  .queue-card,
+  .status-tabs,
+  .queue-toolbar,
+  .toolbar,
+  .table-head,
+  .table-row,
+  .detail-grid,
+  .queue-snapshot {
+    grid-template-columns: 1fr;
+  }
+
+  /* 岗位行两列结构保留（编号 + 标题），计数/按钮在第二行 */
+  .flow-step {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  /* 技术员选择行两列，标签第二行 */
+  .tech-picker-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tech-picker-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+
+  /* 队列操作栏分隔线在顶部 */
+  .queue-actions {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-left: 0;
+    padding-top: 14px;
+  }
+
+  /* 后台导航静态两列 */
+  .admin-nav {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 窄屏表格隐藏表头，行内靠顺序读值（沿用原设计） */
+  .table-head {
+    display: none;
+  }
+
+  /* 行内表单 / 派单操作栏收单列 */
+  .inline-form,
+  .dispatch-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* ==========================================================================
+   6. 断点 ≤480px：超窄屏兜底（320 / 375 / 414）
+   ========================================================================== */
+@media (max-width: 480px) {
+
+  /* P14 二维码框随窄屏收缩，避免 320px 下 252px 框贴边 */
+  .qr-box {
+    width: 220px;
+    height: 220px;
+  }
+  .qr-box img,
+  .qr-box canvas,
+  .qr-box svg {
+    width: 190px;
+    height: 190px;
+  }
+
+  /* P14 取机 4 位口令：字号与字距收窄，保证一行放下不折行 */
+  .pickup-ticket-code {
+    font-size: 28px;
+    letter-spacing: .18em;
+  }
+
+  /* 状态页签、统计格、详情字段在超窄屏回到单列 */
+  .status-tabs {
+    grid-template-columns: 1fr;
+  }
+  .queue-snapshot {
+    grid-template-columns: 1fr;
+  }
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================
+   2026-12-15 追加：门户/首页「一屏放下」+ 页顶品牌行
+   背景：品牌标识原来放在 <footer class="home-footer">，占 69px 高外加 26px
+        上边距，1920×1080 @100%（视口约 990px）刚好顶到滚动条；窗口一窄
+        或 75% 缩放后更容易被挤出一行。
+   做法：品牌行上移到 hero 第一位、文案改 FEIYANG CLUB · MAINTENANCE SYSTEM，
+        footer 已从模板删除；首页纵向留白各收一档。
+   回滚：删掉 index.html 里这一行 <link> 即整体回滚；模板侧改动需同时还原
+        vue-app.js（历史提交里有原文）。
+   ============================================================ */
+
+.brand-line {
+  margin: 0 0 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* 首页与门户：按视口高度分档压缩，不按宽度。
+   原因：这页是「一屏看完」的门户，纵向空间比横向稀缺；而浏览器最小字号
+   设置会把 11-13px 的小字强制放大（实测被拉到 16px），内容比设计稿更高。
+   视口够高就不压，保住原有留白；矮了才逐档收。 */
+@media (max-height: 940px) {
+  .home {
+    padding: 28px 0 24px;
+  }
+  .home .hero {
+    padding: 32px 0 22px;
+  }
+  .home .entry-grid {
+    margin-top: 24px;
+  }
+  .home .app-note {
+    margin-top: 18px;
+  }
+}
+@media (max-height: 820px) {
+  .home {
+    padding: 22px 0 18px;
+  }
+  .home .hero {
+    padding: 26px 0 18px;
+  }
+  .home .hero h1 {
+    font-size: clamp(36px, 5vw, 56px);
+  }
+  .home .entry-grid {
+    margin-top: 20px;
+  }
+  .home .app-note {
+    margin-top: 14px;
+  }
+  .home .entry-card {
+    min-height: 104px;
+  }
+}
+
+@media (max-height: 770px) {
+  .home {
+    padding: 16px 0 14px;
+  }
+  .home .hero {
+    padding: 22px 0 14px;
+  }
+  .home .entry-grid {
+    margin-top: 16px;
+  }
+  .home .app-note {
+    margin-top: 10px;
+  }
+}
+
+/* 兜底：旧版 vue-app.js 被浏览器缓存时 footer 仍在，这里直接藏掉，
+   不必等用户强刷缓存 */
+.home .home-footer {
+  display: none;
+}
+
+
+/* 极矮视口（1366x768 减浏览器栏、1280x600 这类笔记本）：全部再收一档 */
+@media (max-height: 730px) {
+  .home {
+    padding: 8px 0;
+  }
+  .home .hero {
+    padding: 12px 0 8px;
+  }
+  .home .hero h1 {
+    font-size: clamp(26px, 4vw, 38px);
+  }
+  .home .hero .lead {
+    margin-top: 10px;
+  }
+  .home .entry-grid {
+    margin-top: 10px;
+    gap: 10px;
+  }
+  .home .entry-card {
+    min-height: 82px;
+    padding: 14px 16px;
+  }
+  .home .app-note {
+    margin-top: 6px;
+  }
+}

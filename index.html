@@ -1,11 +1,529 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('fy-theme'); } catch (e) {}
+      if (!t) { t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>飞扬大修</title>
   <link rel="stylesheet" href="assets/notyf.min.css">
-  <link rel="stylesheet" href="assets/app.css?v=20261205f">
+  <link rel="stylesheet" href="assets/app.css?v=20261216p">
+  <!-- 2026-12-15 响应式补丁：只追加覆盖规则，不动 app.css 本体；删掉这一行即可整体回滚 -->
+  <link rel="stylesheet" href="assets/app-responsive.css?v=20261215g">
+  <style id="fy-login-skin">
+/* ============================================================
+   登录页皮肤 · 设备面板（2026-12-14）
+   只作用于 #/cloud-login，全部类名 fyx- 前缀，不覆盖任何全局样式。
+   版式：PC 双栏一屏；<=980px 单列堆叠。
+   ============================================================ */
+.fyx{
+  --fyx-bg:#0b0c0f;
+  --fyx-panel:#14161b;
+  --fyx-line:rgba(255,255,255,.12);
+  --fyx-line-soft:rgba(255,255,255,.07);
+  --fyx-text:#f2f1ec;
+  --fyx-dim:#8d8f98;
+  --fyx-faint:#6d6f78;
+  --fyx-acc:#ff5340;
+  --fyx-mono:ui-monospace,"SF Mono",Consolas,"Courier New",monospace;
+  box-sizing:border-box;
+  width:100%;
+  min-height:100vh;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(380px,452px);
+  align-items:center;
+  gap:clamp(24px,4vw,72px);
+  padding:clamp(22px,4.2vh,56px) clamp(20px,4.5vw,68px);
+  background:
+    radial-gradient(rgba(255,255,255,.045) 1px, transparent 1.3px) 0 0/18px 18px,
+    var(--fyx-bg);
+  color:var(--fyx-text);
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+}
+.fyx *{box-sizing:border-box}
+
+/* ---------- 左栏 ---------- */
+.fyx-brand{min-width:0}
+.fyx-chip{
+  display:inline-block;
+  font:700 10px/1 var(--fyx-mono);
+  letter-spacing:2px;
+  color:var(--fyx-bg);
+  background:var(--fyx-text);
+  padding:6px 9px;
+  border-radius:5px;
+}
+.fyx-h1{
+  margin:18px 0 0;
+  font-size:clamp(38px,4.6vw,58px);
+  line-height:1.04;
+  font-weight:800;
+  letter-spacing:-.025em;
+}
+.fyx-h1 span{color:var(--fyx-acc)}
+.fyx-lead{
+  margin:16px 0 0;
+  max-width:36ch;
+  font-size:clamp(13px,1.05vw,15px);
+  line-height:1.72;
+  color:var(--fyx-dim);
+}
+
+.fyx-steps{
+  display:flex;
+  gap:10px;
+  margin:30px 0 0;
+  padding:0;
+  list-style:none;
+}
+.fyx-steps li{
+  flex:1;
+  min-width:0;
+  padding:14px 14px;
+  border:1px solid var(--fyx-line-soft);
+  border-radius:10px;
+  background:rgba(255,255,255,.018);
+}
+.fyx-steps b{
+  display:block;
+  font:700 10.5px/1 var(--fyx-mono);
+  letter-spacing:1.6px;
+  color:var(--fyx-acc);
+  font-variant-numeric:tabular-nums;
+}
+.fyx-steps i{
+  display:block;
+  margin-top:7px;
+  font-style:normal;
+  font-size:12.5px;
+  color:#c9cad1;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+.fyx-owner{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  margin-top:30px;
+  padding:14px;
+  border:1px solid var(--fyx-line-soft);
+  border-radius:14px;
+  background:var(--fyx-panel);
+}
+.fyx-mp{
+  width:104px;
+  height:104px;
+  flex:0 0 auto;
+  border-radius:8px;
+  background:#fff;
+  padding:5px;
+  border:1px solid var(--fyx-line);
+}
+.fyx-owner-body{min-width:0}
+.fyx-owner-body p{
+  margin:8px 0 0;
+  font-size:13px;
+  line-height:1.65;
+  color:var(--fyx-dim);
+}
+.fyx-owner-links{
+  display:flex;
+  flex-wrap:wrap;
+  gap:14px;
+  margin-top:10px;
+}
+.fyx-owner-links a{
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--fyx-text);
+  text-decoration:none;
+  border-bottom:1px solid rgba(255,255,255,.25);
+  padding-bottom:1px;
+}
+.fyx-owner-links a:hover{color:var(--fyx-acc);border-bottom-color:var(--fyx-acc)}
+
+/* ---------- 右栏卡片 ---------- */
+.fyx-stage{min-width:0}
+.fyx-card{
+  position:relative;
+  padding:26px 26px 24px;
+  border:1px solid var(--fyx-line);
+  border-radius:18px;
+  background:var(--fyx-panel);
+  box-shadow:8px 8px 0 rgba(0,0,0,.5);
+}
+.fyx-ticket{
+  position:relative;
+  height:0;
+  margin:-2px -26px 22px;
+  border-top:1px dashed rgba(255,255,255,.16);
+}
+.fyx-ticket::before,
+.fyx-ticket::after{
+  content:"";
+  position:absolute;
+  top:-8px;
+  width:15px;
+  height:15px;
+  border-radius:50%;
+  background:var(--fyx-bg);
+  border:1px solid var(--fyx-line);
+}
+.fyx-ticket::before{left:-8px}
+.fyx-ticket::after{right:-8px}
+
+.fyx-label{
+  font:700 10.5px/1 var(--fyx-mono);
+  letter-spacing:2px;
+  text-transform:uppercase;
+  color:var(--fyx-faint);
+}
+.fyx-h2{
+  margin:11px 0 0;
+  font-size:25px;
+  font-weight:800;
+  letter-spacing:-.01em;
+}
+.fyx-sub{
+  margin:12px 0 0;
+  font-size:12.5px;
+  line-height:1.66;
+  color:var(--fyx-dim);
+}
+.fyx-note{
+  margin:10px 0 0;
+  font-size:11.8px;
+  line-height:1.6;
+  color:var(--fyx-faint);
+}
+.fyx-msg{
+  margin:10px 0 0;
+  font-size:12.8px;
+  line-height:1.6;
+  color:#ff8a78;
+}
+
+/* 二维码取景框：白底成像 + 四角对焦标记 + 硬投影 */
+.fyx-scanner{
+  position:relative;
+  width:max-content;
+  margin:16px auto 0;
+  padding:14px;
+  border-radius:10px;
+  background:#fff;
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:6px 6px 0 rgba(0,0,0,.55);
+}
+.fyx-qr{
+  width:220px;
+  height:220px;
+  display:block;
+  background:#fff;
+  border-radius:3px;
+  overflow:hidden;
+}
+.fyx-qr canvas,
+.fyx-qr img{display:block;width:100%!important;height:100%!important}
+.fyx-corner{
+  position:absolute;
+  width:20px;
+  height:20px;
+  border:2px solid var(--fyx-acc);
+  pointer-events:none;
+}
+.fyx-corner.tl{top:-7px;left:-7px;border-right:0;border-bottom:0;border-radius:7px 0 0 0}
+.fyx-corner.tr{top:-7px;right:-7px;border-left:0;border-bottom:0;border-radius:0 7px 0 0}
+.fyx-corner.bl{bottom:-7px;left:-7px;border-right:0;border-top:0;border-radius:0 0 0 7px}
+.fyx-corner.br{bottom:-7px;right:-7px;border-left:0;border-top:0;border-radius:0 0 7px 0}
+.fyx-scanline{
+  position:absolute;
+  left:8px;
+  right:8px;
+  height:2px;
+  border-radius:2px;
+  background:linear-gradient(90deg,transparent,var(--fyx-acc),transparent);
+  opacity:.3;
+  animation:fyx-scan 2.6s ease-in-out infinite;
+  pointer-events:none;
+}
+@keyframes fyx-scan{
+  0%,100%{top:12%}
+  50%{top:86%}
+}
+
+.fyx-meta{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-top:15px;
+  font-size:12.5px;
+  color:var(--fyx-dim);
+}
+.fyx-meta .fyx-tip{
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.fyx-clock{
+  flex:none;
+  padding:5px 10px;
+  border:1px solid rgba(255,83,64,.4);
+  border-radius:999px;
+  background:rgba(255,83,64,.08);
+  font:700 12.5px/1 var(--fyx-mono);
+  font-variant-numeric:tabular-nums;
+  color:var(--fyx-acc);
+}
+
+/* 按钮 */
+.fyx-actions{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+  margin-top:16px;
+}
+.fyx-btn{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:46px;
+  padding:0 16px;
+  border-radius:11px;
+  border:1px solid var(--fyx-line);
+  background:transparent;
+  color:var(--fyx-text);
+  font-family:inherit;
+  font-size:13.5px;
+  font-weight:700;
+  letter-spacing:.02em;
+  text-decoration:none;
+  cursor:pointer;
+  box-shadow:4px 4px 0 rgba(0,0,0,.45);
+  transition:transform .06s,box-shadow .06s,background .15s,border-color .15s;
+}
+.fyx-btn:hover{border-color:rgba(255,255,255,.28)}
+.fyx-btn:active{transform:translate(3px,3px);box-shadow:1px 1px 0 rgba(0,0,0,.45)}
+.fyx-btn.solid{
+  background:var(--fyx-acc);
+  border-color:var(--fyx-acc);
+  color:#140b08;
+}
+.fyx-btn.solid:hover{background:#ff6650}
+.fyx-btn[disabled]{opacity:.45;cursor:not-allowed}
+
+/* 值班码 */
+.fyx-form{display:grid;gap:12px;margin-top:18px}
+.fyx-input{
+  width:100%;
+  min-height:54px;
+  padding:0 16px;
+  border-radius:11px;
+  border:1px solid var(--fyx-line);
+  background:var(--fyx-bg);
+  color:var(--fyx-text);
+  outline:none;
+  text-align:center;
+  font:700 21px/1 var(--fyx-mono);
+  letter-spacing:7px;
+  font-variant-numeric:tabular-nums;
+  transition:border-color .12s,box-shadow .12s;
+}
+.fyx-input:focus{
+  border-color:var(--fyx-acc);
+  box-shadow:0 0 0 3px rgba(255,83,64,.16);
+}
+.fyx-input::placeholder{
+  font:500 13px/1 -apple-system,"PingFang SC",sans-serif;
+  letter-spacing:1px;
+  color:var(--fyx-faint);
+}
+
+.fyx-foot{
+  margin:16px 0 0;
+  text-align:center;
+  font-size:11.8px;
+  color:var(--fyx-faint);
+}
+
+/* ---------- 矮屏收紧，保证 PC 一屏不出滚动条 ---------- */
+@media (min-width:981px) and (max-height:800px){
+  .fyx{padding:18px 40px;gap:32px}
+  .fyx-h1{font-size:40px;margin-top:14px}
+  .fyx-lead{margin-top:12px;font-size:13px}
+  .fyx-steps{margin-top:18px}
+  .fyx-owner{margin-top:18px;padding:12px}
+  .fyx-mp{width:78px;height:78px}
+  .fyx-card{padding:22px 24px 20px}
+  .fyx-ticket{margin:-2px -24px 18px}
+  .fyx-qr{width:196px;height:196px}
+  .fyx-scanner{padding:12px;margin-top:12px}
+}
+
+/* ---------- 宽屏：两列定宽居中，避免左栏被拉成超长一行 ---------- */
+@media (min-width:1500px){
+  .fyx{grid-template-columns:minmax(0,820px) minmax(380px,452px);justify-content:center;column-gap:clamp(48px,5vw,96px)}
+}
+
+/* ---------- 移动端：扫码登录提到首屏，品牌信息后置 ---------- */
+@media (max-width:980px){
+  .fyx{
+    grid-template-columns:minmax(0,1fr);
+    align-items:start;
+    gap:20px;
+    padding:16px 16px calc(28px + env(safe-area-inset-bottom));
+  }
+  .fyx-stage{order:1}
+  .fyx-brand{order:2}
+  .fyx-h1{font-size:30px;margin-top:12px}
+  .fyx-lead{font-size:12.5px;margin-top:10px;line-height:1.6}
+  .fyx-steps{margin-top:16px;gap:8px}
+  .fyx-steps li{padding:9px 10px}
+  .fyx-steps i{font-size:11.5px}
+  .fyx-owner{margin-top:16px;padding:12px;gap:12px}
+  .fyx-mp{width:76px;height:76px}
+  .fyx-card{padding:22px 18px 20px;border-radius:16px;box-shadow:6px 6px 0 rgba(0,0,0,.5)}
+  .fyx-ticket{margin:-2px -18px 18px}
+  .fyx-scanner{padding:12px;margin-top:14px}
+  .fyx-qr{width:186px;height:186px}
+  .fyx-actions{grid-template-columns:1fr}
+}
+@media (max-width:380px){
+  .fyx-qr{width:172px;height:172px}
+  .fyx-mp{width:66px;height:66px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .fyx-scanline{display:none}
+  .fyx-btn{transition:none}
+}
+
+/* 管理员工作台右侧「视图切换」按钮纵向间距 */
+.fy-view-link{margin-top:8px}
+
+/* 顶栏身份切换（2026-12-15）：只渲染该账号真有权限进的页面 */
+.role-switch{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+.topbar .role-switch{margin-right:12px}
+/* DARK/LIGHT 在 .topbar 里是绝对定位，会压在切换链接上；有切换器时把它放回流内 */
+.topbar .role-switch ~ .theme-btn{position:static;transform:none}
+.topbar-actions .role-switch{margin-left:0}
+.role-switch-label{font:600 10px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.role-switch-link{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;font-weight:600;line-height:1;text-decoration:none;white-space:nowrap}
+.role-switch-link i{font:600 9.5px/1 var(--mono);letter-spacing:.1em;color:var(--muted);font-style:normal;font-variant-numeric:tabular-nums}
+.role-switch-link:hover{border-color:var(--brand);color:var(--brand)}
+@media(max-width:720px){
+  .role-switch{gap:4px}
+  .role-switch-label{display:none}
+  .role-switch-link{padding:0 8px;font-size:11.5px}
+}
+
+/* 主页入口卡：右下角箭头留位，描述文字不许压上去；primary 卡不用渐变底 */
+.entry-card .entry-desc{padding-right:26px}
+.entry-card.entry-primary{background:var(--surface)}
+
+/* 机主服务中心 + 取机签字（2026-12-15） */
+.owner-center h1{font-size:clamp(24px,5vw,34px)}
+.owner-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:20px 0 0}
+.owner-tile{
+  display:flex;flex-direction:column;gap:6px;padding:16px 16px 14px;
+  border:2px solid var(--ink,#191713);border-radius:12px;background:var(--paper,#fffdf7);
+  box-shadow:4px 4px 0 var(--ink,#191713);text-decoration:none;color:inherit;
+}
+.owner-tile-no{font:700 11px/1 var(--mono,ui-monospace);letter-spacing:.14em;color:#e64100}
+.owner-tile strong{font-size:16px;line-height:1.35}
+.owner-tile span:last-child{font-size:12px;color:#5b5449}
+.owner-tile:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--ink,#191713)}
+.owner-tile-static{background:#f2ede2;cursor:default}
+.owner-qr-block{display:flex;gap:18px;align-items:center;margin-top:18px;padding:16px;border:2px dashed rgba(25,23,19,.35);border-radius:12px}
+.owner-qr-img{width:150px;height:150px;object-fit:contain;border:2px solid var(--ink,#191713);border-radius:8px;background:#fff;flex:0 0 auto}
+.owner-qr-text strong{display:block;margin-bottom:6px;font-size:15px}
+.owner-qr-text p{margin:0;font-size:13px;line-height:1.7;color:#4a453c}
+@media(max-width:720px){
+  .owner-grid{grid-template-columns:1fr}
+  .owner-qr-block{flex-direction:column;align-items:flex-start}
+}
+.pickup-facts{display:grid;grid-template-columns:80px 1fr;gap:8px 12px;margin:16px 0;font-size:13px}
+.pickup-facts dt{color:#8a8275}
+.pickup-facts dd{margin:0}
+.pickup-evidence{margin:18px 0}
+.pickup-evidence h2{font-size:15px;margin:0 0 6px}
+.evidence-coverage{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;list-style:none;padding:0;margin:10px 0 0}
+.evidence-coverage li{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid rgba(25,23,19,.2);border-radius:8px;font-size:12px;background:#fbf7ee}
+.evidence-coverage li.is-missing{border-style:dashed;color:#8a8275}
+.evidence-coverage strong{font-variant-numeric:tabular-nums}
+.pickup-sign{margin-top:18px}
+.pickup-sign h2{font-size:15px;margin:0 0 6px}
+.sign-pad{display:block;width:100%;height:200px;margin:10px 0;border:2px solid var(--ink,#191713);border-radius:10px;background:#fff;touch-action:none;cursor:crosshair}
+.pickup-ticket-code{
+  margin:12px 0;padding:12px;text-align:center;
+  font:700 40px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.3em;
+  font-variant-numeric:tabular-nums;
+  border:2px solid var(--ink,#191713);border-radius:10px;background:#fffdf7;
+  box-shadow:4px 4px 0 var(--ink,#191713);
+}
+
+/* 5 号位取机复核（2026-12-15）：机主签完落地后逐条核 */
+.pickup-review-panel{margin-top:18px}
+.review-list{display:grid;gap:12px;margin-top:12px}
+.review-card{
+  display:grid;gap:6px;padding:14px 16px;
+  border:2px solid var(--ink,#191713);border-radius:12px;background:var(--paper,#fffdf7);
+  box-shadow:4px 4px 0 var(--ink,#191713);
+}
+.review-card p{margin:0;font-size:13px}
+.review-evidence{grid-template-columns:repeat(auto-fit,minmax(132px,1fr));margin-top:4px}
+.review-evidence li{padding:6px 8px}
+.review-card .signature-preview{max-width:220px;max-height:96px}
+.pickup-coverage{margin-top:14px}
+.pickup-coverage strong{display:block;font-size:14px;margin-bottom:2px}
+.pickup-coverage .evidence-coverage{margin-top:6px}
+
+/* 登录页日间/夜间双皮肤（2026-12-15）：同一套类名换令牌，不新增结构 */
+.fyx-theme{
+  position:fixed;top:18px;right:20px;z-index:20;
+  min-height:34px;padding:0 12px;
+  border:1px solid var(--fyx-line);
+  border-radius:8px;
+  background:var(--fyx-panel);
+  color:var(--fyx-dim);
+  font:600 11px/1 var(--fyx-mono);
+  letter-spacing:.16em;
+  cursor:pointer;
+  box-shadow:3px 3px 0 rgba(0,0,0,.35);
+}
+.fyx-theme:hover{color:var(--fyx-acc);border-color:var(--fyx-acc)}
+html[data-theme="light"] .fyx{
+  --fyx-bg:#f5f1e8;
+  --fyx-panel:#fffdf7;
+  --fyx-line:rgba(25,23,19,.18);
+  --fyx-line-soft:rgba(25,23,19,.10);
+  --fyx-text:#191713;
+  --fyx-dim:#5b5449;
+  --fyx-faint:#8a8275;
+  --fyx-acc:#e64100;
+  background:
+    radial-gradient(rgba(25,23,19,.07) 1px, transparent 1.3px) 0 0/18px 18px,
+    var(--fyx-bg);
+}
+html[data-theme="light"] .fyx-chip{background:var(--fyx-text);color:var(--fyx-bg)}
+html[data-theme="light"] .fyx-card{box-shadow:8px 8px 0 rgba(25,23,19,.16)}
+html[data-theme="light"] .fyx-scanner{background:#fff;border-color:rgba(25,23,19,.2);box-shadow:6px 6px 0 rgba(25,23,19,.18)}
+html[data-theme="light"] .fyx-btn{box-shadow:4px 4px 0 rgba(25,23,19,.16)}
+html[data-theme="light"] .fyx-btn.solid{color:#fff}
+html[data-theme="light"] .fyx-theme{box-shadow:3px 3px 0 rgba(25,23,19,.14)}
+html[data-theme="light"] .fyx-steps li{background:rgba(255,255,255,.62)}
+html[data-theme="light"] .fyx-steps i{color:#4a453c}
+html[data-theme="light"] .fyx-msg{color:#c22b12}
+  </style>
 </head>
 <body>
   <div id="vueApp"></div>
@@ -15,8 +533,97 @@
   <script src="assets/vue.global.prod.js"></script>
   <script src="assets/notyf.min.js"></script>
   <script src="assets/qr.js"></script>
-  <script src="assets/workflow.js"></script>
+  <script src="assets/workflow.js?v=20261216c"></script>
   <script src="assets/jsqr.min.js?v=20261115d"></script>
-  <script src="assets/vue-app.js?v=20261205f"></script>
-</body>
+  <script src="assets/vue-app.js?v=20261216v"></script>
+<script>
+(function(){
+  var seen = typeof WeakSet === 'function' ? new WeakSet() : null;
+  function apply(el){
+    var w = el.clientWidth - 20;
+    if (w <= 0) return;
+    var k = Math.round(Math.min(1, Math.max(0.3, w / 720)) * 1000) / 1000;
+    if (el.__k !== k) { el.__k = k; el.style.setProperty('--plate-k', String(k)); }
+  }
+  var ro = window.ResizeObserver ? new ResizeObserver(function(es){
+    for (var i = 0; i < es.length; i++) apply(es[i].target);
+  }) : null;
+  function scan(){
+    var list = document.querySelectorAll('.tech-plate-stage');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (seen && seen.has(el)) continue;
+      if (seen) seen.add(el);
+      apply(el);
+      if (ro) ro.observe(el);
+    }
+  }
+  window.addEventListener('resize', function(){
+    var list = document.querySelectorAll('.tech-plate-stage');
+    for (var i = 0; i < list.length; i++) apply(list[i]);
+    if (window.requestAnimationFrame) requestAnimationFrame(function(){
+      var l = document.querySelectorAll('.tech-plate-stage');
+      for (var j = 0; j < l.length; j++) apply(l[j]);
+    });
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+  scan();
+  if (window.MutationObserver) new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+})();
+
+/* 视差兜底：只在「精细指针 + 原生链路没有输出 --tx」时接管。
+   只写 --tx/--ty（±10px），绝不碰 --rx/--ry，不改变旋转与拖拽的任何行为；
+   触摸/粗指针设备直接返回，保持原有「触屏不做视差」的语义。 */
+(function(){
+  if (!window.matchMedia) return;
+  if (!window.matchMedia('(pointer: fine)').matches) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var active = false, probing = false, raf = 0, tx = 0, ty = 0, gx = 0, gy = 0;
+  function plateEl(){ return document.querySelector('.tech-plate'); }
+  function stageEl(){ return document.querySelector('.tech-plate-stage'); }
+  /* 位移写在缩放层的独立 translate 属性上：与 .tech-plate 的 transform/--tx 完全隔离，
+     原生链路活着时两者互不覆盖，原生链路沉默时这里单独提供 ±10px 视差 */
+  function layerEl(){ return document.querySelector('.tech-plate-scale'); }
+  function step(){
+    var l = layerEl();
+    if (!l) { raf = 0; return; }
+    tx += (gx - tx) * 0.12; ty += (gy - ty) * 0.12;
+    l.style.translate = tx.toFixed(2) + 'px ' + ty.toFixed(2) + 'px';
+    if (Math.abs(gx - tx) > 0.05 || Math.abs(gy - ty) > 0.06) schedule(); else raf = 0;
+  }
+  /* rAF + 定时器双保险：被节流/后台的标签页里 rAF 不触发时，定时器兜住 */
+  function schedule(){
+    if (raf) return;
+    var fired = false;
+    raf = 1;
+    var wd = setTimeout(function(){ if (fired) return; fired = true; raf = 0; step(); }, 90);
+    window.requestAnimationFrame(function(){ if (fired) return; fired = true; clearTimeout(wd); raf = 0; step(); });
+  }
+  document.addEventListener('pointermove', function(e){
+    var s = stageEl(); if (!s) return;
+    var r = s.getBoundingClientRect(); if (!r.width) return;
+    var inside = e.clientX >= r.left - 40 && e.clientX <= r.right + 40 && e.clientY >= r.top - 40 && e.clientY <= r.bottom + 40;
+    if (!inside) { if (active) { gx = 0; gy = 0; schedule(); } return; }
+    var nx = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2)));
+    var ny = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / (r.height / 2)));
+    if (!active) {
+      if (probing) return;
+      probing = true;
+      (function(cx, cy){
+        setTimeout(function(){
+          probing = false;
+          var p = plateEl();
+          var v = p ? parseFloat(p.style.getPropertyValue('--tx') || '0') : 0;
+          if (Math.abs(v) < 0.5 && Math.abs(cx) > 0.3) {
+            active = true; gx = -cx * 10; gy = -cy * 10; schedule();
+          }
+        }, 500);
+      })(nx, ny);
+      return;
+    }
+    gx = -nx * 10; gy = -ny * 10;
+    schedule();
+  }, { passive: true });
+})();
+</script></body>
 </html>

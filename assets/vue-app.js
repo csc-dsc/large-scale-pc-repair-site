@@ -7,14 +7,20 @@
     '': 'home',
     home: 'home',
     query: 'query',
-    login: 'login',
-    'admin-login': 'adminLogin',
+    // 本地口令页已停用：旧链接/旧书签一律落到强制登录页
+    login: 'cloudLogin',
+    'admin-login': 'cloudLogin',
+    'cloud-login': 'cloudLogin',
+    duty: 'duty',
     admin: 'admin',
+    hub: 'hub',
     workbench: 'workbench',
     intake: 'intake',
     dispatch: 'dispatch',
     service: 'service',
     tech: 'tech',
+    owner: 'owner',
+    pickup: 'pickup',
     'wechat-open': 'wechatOpen'
   };
   const adminTabs = ['orders', 'stats', 'settings', 'shift', 'technicians'];
@@ -292,6 +298,67 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     window.location.hash = target;
   }
 
+  // 主站扫码令牌的暂存位（2026-12-16 技术员自动登录）：
+  // 只在扫码 exchange 拿到 access_token 时写入，供技术员页在同一标签页内复用换技术员会话；
+  // 不落 localStorage、不写 cookie，避免跨标签页或长期留存。
+  const MAIN_TOKEN_KEY = 'fy-main-token';
+  function readMainToken() {
+    try { return sessionStorage.getItem(MAIN_TOKEN_KEY) || ''; } catch (err) { return ''; }
+  }
+  function writeMainToken(token) {
+    const value = String(token || '').trim();
+    try {
+      if (value) sessionStorage.setItem(MAIN_TOKEN_KEY, value);
+      else sessionStorage.removeItem(MAIN_TOKEN_KEY);
+    } catch (err) {}
+  }
+
+  // 2026-12-15 落点规则：只有 role=admin 进四入口主页面 #/hub。
+  // 其余账号按实际身份直接落自己的页面，页面顶栏再用「切换身份」去别的页面。
+  // 技术员与干事互不越界——没有干事 role 的账号不会拿到干事入口。
+  function landingFor(auth) {
+    const staff = auth && auth.staff ? auth.staff : null;
+    const tech = auth && auth.technician ? auth.technician : null;
+    if (staff) {
+      const role = staff.role || '';
+      if (role === 'admin') return '/hub';
+      if (['staff', 'duty'].includes(role)) return staff.duty_gate ? '/workbench' : '/duty';
+      if (tech) return '/tech';
+      return '/owner';
+    }
+    if (tech) return '/tech';
+    // 机主只读身份：登录后落机主服务页（这一条必须在匿名兜底之前，否则机主会被送回登录页）
+    if (auth && auth.owner) return '/owner';
+    // 未登录（匿名）一律回强制登录页：机主在小程序注册后同样有登录态，网页端先登录再进
+    return '/cloud-login';
+  }
+
+  // 机主面三页（2026-12-15）：机主服务、查进度、取机签字都要登录态。
+  // 网页不接报修单——填单只在小程序，这三页只承担「看」和「签」。
+  const OWNER_PAGES = ['owner', 'query', 'pickup'];
+  function ownerAuthed(auth) {
+    return !!(auth && (auth.owner || auth.staff || auth.technician));
+  }
+
+  // 账号实际能进的页面（供各页顶栏的「切换身份」渲染）
+  function reachablePages(auth) {
+    const staff = auth && auth.staff ? auth.staff : null;
+    const tech = auth && auth.technician ? auth.technician : null;
+    const role = staff ? staff.role || '' : '';
+    const pages = [];
+    if (role === 'admin') {
+      pages.push({ no: '01', label: '管理后台', path: '/admin/orders' });
+      pages.push({ no: '03', label: '干事工作台', path: '/workbench' });
+    } else if (['staff', 'duty'].includes(role)) {
+      pages.push({ no: '03', label: '干事工作台', path: '/workbench' });
+    }
+    if (tech) pages.push({ no: '02', label: '技术员工作台', path: '/tech' });
+    pages.push({ no: '04', label: '机主', path: '/owner' });
+    pages.push({ no: '05', label: '进度查询', path: '/query' });
+    pages.sort((a, b) => a.no.localeCompare(b.no));
+    return pages;
+  }
+
   function techRoutePath(params = {}) {
     const query = new URLSearchParams();
     if (params.claim) query.set('claim', params.claim);
@@ -327,7 +394,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     if (staff.role_label) return staff.role_label;
     const labels = {
       admin: '管理员',
-      intake: '录入',
+      staff: '干事',
       dispatcher: '领取机器',
       service: '取机',
       viewer: '查看',
@@ -338,11 +405,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
 
   function stationsFor(staff) {
     const role = staff?.role || '';
-    const canUseOnsite = ['admin', 'duty'].includes(role);
+    const canUseOnsite = ['admin', 'staff', 'duty'].includes(role);
     return [
-      { key: 'intake', station: '1/4', title: '接机位', desc: '录入新订单', metric: 'waiting_assignment', href: '#/intake', enabled: canUseOnsite || role === 'intake' },
-      { key: 'dispatch', station: '6', title: '技术员取机位', desc: '技术员领取电脑及派单管理', metric: 'waiting_assignment', href: '#/dispatch', enabled: canUseOnsite || role === 'dispatcher' },
-      { key: 'service', station: '5', title: '机主取机位', desc: '机主取机通知及管理', metric: 'ready_for_pickup', href: '#/service', enabled: canUseOnsite || role === 'service' }
+      { key: 'intake', station: '1/4', title: '接机位', desc: '录入新订单', metric: 'waiting_assignment', href: '#/intake', enabled: canUseOnsite },
+      { key: 'dispatch', station: '6', title: '技术员取机位', desc: '技术员领取电脑及派单管理', metric: 'waiting_assignment', href: '#/dispatch', enabled: canUseOnsite },
+      { key: 'service', station: '5', title: '机主取机位', desc: '机主取机通知及管理', metric: 'ready_for_pickup', href: '#/service', enabled: canUseOnsite }
     ];
   }
 
@@ -479,35 +546,133 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     return false;
   }
 
+  // 登录留痕设备指纹（2026-12-11 生产并轨）：浏览器端可采集项，失败返回空串不阻断登录。
+  function collectDeviceFingerprint() {
+    try {
+      const w = screen.width + 'x' + screen.height + '@' + (window.devicePixelRatio || 0);
+      let tz = '';
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (err) { tz = ''; }
+      return JSON.stringify({
+        kind: 'web',
+        screen: w,
+        tz: tz,
+        lang: navigator.language || '',
+        platform: navigator.platform || '',
+        cores: navigator.hardwareConcurrency || 0,
+        touch: navigator.maxTouchPoints || 0,
+        depth: screen.colorDepth || 0
+      });
+    } catch (err) {
+      return '';
+    }
+  }
+
   const Topbar = {
     props: ['label', 'home'],
+    computed: {
+      logoSrc() {
+        return APP_BASE + '/assets/feiyang-logo.png';
+      }
+    },
+    data() {
+      return { theme: document.documentElement.getAttribute('data-theme') || 'dark' };
+    },
+    methods: {
+      // 动效参考 account（IdP）：View Transitions 圆形揭幕，从按钮位置扩散；
+      // prefers-reduced-motion 或不支持时直接切换
+      toggleTheme(e) {
+        const next = this.theme === 'dark' ? 'light' : 'dark';
+        const apply = () => {
+          document.documentElement.setAttribute('data-theme', next);
+          this.theme = next;
+          try { localStorage.setItem('fy-theme', next); } catch (err) {}
+        };
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced || !document.startViewTransition) { apply(); return; }
+        const html = document.documentElement;
+        const btn = e && e.currentTarget ? e.currentTarget : null;
+        const box = btn ? btn.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+        const x = (e && e.clientX) || box.left + box.width / 2;
+        const y = (e && e.clientY) || box.top + box.height / 2;
+        const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+        html.classList.add('ef-theming');
+        const t = document.startViewTransition(apply);
+        t.ready.then(function () {
+          html.animate(
+            { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)'] },
+            { duration: Math.max(240, Math.min(600, r / 3)), easing: 'cubic-bezier(.2, .85, .25, 1)', pseudoElement: '::view-transition-new(root)' }
+          );
+        }).catch(function () {});
+        t.finished.finally(function () { html.classList.remove('ef-theming'); });
+      }
+    },
     template: `
       <header class="topbar">
-        <a :href="home || '#/'">飞扬大修</a>
+        <a :href="home || '#/'" class="topbar-logo"><img :src="logoSrc" alt="飞扬大修"></a>
         <span>{{ label }}</span>
+        <role-switcher></role-switcher>
+        <button type="button" class="theme-btn" :title="theme === 'dark' ? '切换浅色' : '切换深色'" @click="toggleTheme($event)">{{ theme === 'dark' ? 'DARK' : 'LIGHT' }}</button>
       </header>
     `
   };
 
+  // 2026-12-16 工牌字块：一条信息＝一枚立在板上的实心块。
+  const TechEl = {
+    template: `
+      <div class="tech-el">
+        <span class="tech-el__cap"><slot></slot></span>
+        <span class="tech-el__wall is-t"></span>
+        <span class="tech-el__wall is-b"></span>
+        <span class="tech-el__wall is-l"></span>
+        <span class="tech-el__wall is-r"></span>
+        <span class="tech-el__foot"><i></i><i></i><i></i></span>
+      </div>
+    `
+  };
+
   const HomePage = {
+    components: { Topbar, TechEl },
     computed: {
       techEntryHref() {
         return wechatStartHref();
       }
     },
     template: `
-      <main class="shell">
+      <Topbar label="大修作战面板" home="#/"></Topbar>
+      <main class="shell home">
         <section class="hero">
-          <p class="eyebrow">飞扬俱乐部</p>
+          <p class="brand-line">FEIYANG CLUB · MAINTENANCE SYSTEM</p>
+          <p class="eyebrow">// FEIYANG · 大修作战面板</p>
           <h1>飞扬大修</h1>
-          <div class="actions">
-            <a class="button primary" :href="techEntryHref">技术员入口</a>
-            <a class="button" href="#/query">机主查询</a>
-            <a class="button" href="#/login">现场值班登录</a>
-            <a class="button" href="#/admin-login">管理后台</a>
+          <div class="hero-en">MAINTENANCE OPS</div>
+          <p class="lead">机主三步：填工单（只收小程序）→ 查进度 → 取机签字。员工扫码登录后按身份进各自岗位。</p>
+          <div class="entry-grid">
+            <a class="entry-card entry-primary" href="#/owner">
+              <span class="entry-no">NO.01</span>
+              <span class="entry-label">填工单 · 只收小程序</span>
+              <span class="entry-desc">微信扫码进「云上飞扬」填设备与故障；网页不接单、不收照片</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a class="entry-card" href="#/query">
+              <span class="entry-no">NO.02</span>
+              <span class="entry-label">查进度</span>
+              <span class="entry-desc">工单号 + 开单手机号，看修到哪一步、能不能取</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a class="entry-card" href="#/pickup">
+              <span class="entry-no">NO.03</span>
+              <span class="entry-label">取机签字</span>
+              <span class="entry-desc">收到取机通知后，凭 5 号位给的 4 位口令当场自己签字</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a class="entry-card" href="#/cloud-login">
+              <span class="entry-no">NO.04</span>
+              <span class="entry-label">员工登录</span>
+              <span class="entry-desc">扫码或飞扬账号 · 技术员 / 干事 / 管理员自动进对应页面</span>
+              <span class="entry-arrow">→</span>
+            </a>
           </div>
-          <p class="lead">技术员和小干事可以按需下载云上飞扬 APP：</p>
-          <p class="app-download-url"><a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">https://foc.feiyang.ac.cn/</a></p>
+          <p class="app-note">技术员和小干事可以按需下载云上飞扬 APP：<a href="https://foc.feiyang.ac.cn/" target="_blank" rel="noopener">https://foc.feiyang.ac.cn/</a></p>
         </section>
       </main>
     `
@@ -515,14 +680,16 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
 
   const CustomerQueryPage = {
     data() {
-      return { orders: [], phoneMask: '', searched: false };
+      return { orders: [], phoneMask: '', searched: false, orderNo: '' };
     },
     methods: {
       statusLabel,
       deviceLine,
       async submit(event) {
         const button = event.submitter || event.currentTarget.querySelector('[type="submit"]');
-        const data = await runWithButton(button, () => api('orders.customer_lookup', formToPayload(event.currentTarget)), '查询中...');
+        const payload = formToPayload(event.currentTarget);
+        this.orderNo = String(payload.order_no || '').trim();
+        const data = await runWithButton(button, () => api('orders.customer_lookup', payload), '查询中...');
         this.searched = true;
         if (!data.success) {
           this.orders = [];
@@ -540,12 +707,14 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         <Topbar label="机主查询" home="#/"></Topbar>
         <section class="card">
           <h1>订单查询</h1>
+          <p class="muted">工单编号和手机号都填对才会出单。编号印在受理单、取机凭条或 1/4 号位的登记屏上。</p>
           <form class="form" @submit.prevent="submit">
-            <label>手机号<input name="phone" type="tel" inputmode="numeric" autocomplete="tel" required></label>
+            <label>工单编号<input name="order_no" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="例如 0012" required></label>
+            <label>开单时留的手机号<input name="phone" type="tel" inputmode="numeric" autocomplete="tel" required></label>
             <button class="button primary" type="submit">查询订单</button>
           </form>
           <section v-if="orders.length" class="tech-section">
-            <div class="section-head"><h2>{{ phoneMask }} 的订单</h2><span class="muted">{{ orders.length }} 单</span></div>
+            <div class="section-head"><h2>{{ orderNo ? '工单 ' + orderNo : phoneMask }}</h2><span class="muted">{{ orders.length }} 单</span></div>
             <div class="order-list">
               <article class="order-item" v-for="order in orders" :key="order.order_no + order.created_at">
                 <div class="order-heading"><strong>{{ order.order_no }}</strong><span class="status-pill">{{ statusLabel(order.status) }}</span></div>
@@ -571,17 +740,31 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     methods: {
       async submit(event) {
         const button = event.submitter || event.currentTarget.querySelector('[type="submit"]');
-        const data = await runWithButton(button, () => api('staff.shift_login', formToPayload(event.currentTarget)), '登录中...');
+        const payload = formToPayload(event.currentTarget);
+        payload.fingerprint = collectDeviceFingerprint();
+        const data = await runWithButton(button, () => api('staff.shift_login', payload), '登录中...');
         showGlobalMessage(data);
         if (data.success) {
-          await refreshAuthState();
-          setTimeout(() => go('/workbench'), 300);
+          const authState = await refreshAuthState();
+          setTimeout(() => go(landingFor(authState)), 300);
+        }
+      },
+      async submitAccount(event) {
+        const button = event.submitter || event.currentTarget.querySelector('[type="submit"]');
+        const payload = formToPayload(event.currentTarget);
+        payload.fingerprint = collectDeviceFingerprint();
+        const data = await runWithButton(button, () => api('staff.login', payload), '登录中...');
+        showGlobalMessage(data);
+        if (data.success) {
+          const authState = await refreshAuthState();
+          setTimeout(() => go(landingFor(authState)), 300);
         }
       }
     },
     template: `
       <main class="shell compact">
         <section class="card">
+          <p class="eyebrow">// 岗位授权 · 码即上岗</p>
           <h1>现场值班</h1>
           <form class="form" @submit.prevent="submit">
             <label>值班码
@@ -589,7 +772,92 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             </label>
             <button class="button primary" type="submit">进入工作台</button>
           </form>
-          <p><a href="#/admin-login">管理员登录</a></p>
+          <p class="muted">干事也可用个人账号登录（学号 / 手机号 + 密码）：</p>
+          <form class="form" @submit.prevent="submitAccount">
+            <label>学号 / 手机号
+              <input name="username" autocomplete="username" placeholder="干事学号或手机号" required>
+            </label>
+            <label>密码
+              <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <button class="button primary" type="submit">账号登录</button>
+          </form>
+          <p><a href="#/cloud-login">去登录页</a></p>
+        </section>
+      </main>
+    `
+  };
+
+  // 本场值班确认页：登录与值班码解耦后，干事点进工作台时由这里补第二因子。
+  // admin 与已带 duty_gate 的会话不重复问；补验成功刷新登录态后回 next 或工作台。
+  const DutyPage = {
+    props: ['staff', 'next'],
+    data() {
+      return {
+        dutyCode: '',
+        message: '',
+        busy: false
+      };
+    },
+    async mounted() {
+      const authState = await refreshAuthState({ guard: false });
+      const current = (authState && authState.staff) || this.staff || null;
+      if (!current) {
+        go('/cloud-login', true);
+        return;
+      }
+      if ((current.role || '') === 'admin' || current.duty_gate) {
+        go(this.next || '/workbench', true);
+      }
+    },
+    methods: {
+      async submit() {
+        if (this.busy) return;
+        const code = String(this.dutyCode || '').trim();
+        if (code.length < 4) {
+          this.message = '值班码至少 4 位';
+          return;
+        }
+        this.busy = true;
+        this.message = '';
+        const data = await api('fusion.staff.duty_verify', {
+          duty_code: code,
+          fingerprint: collectDeviceFingerprint()
+        });
+        this.busy = false;
+        if (!data.success) {
+          this.message = data.message || '值班码不正确';
+          return;
+        }
+        showGlobalMessage(data);
+        await refreshAuthState({ guard: false });
+        go(this.next || '/workbench');
+      },
+      // 上一个人没退出/账号登错时，不让人卡在补码页：就地清会话回登录页。
+      async switchAccount(event) {
+        if (this.busy) return;
+        this.busy = true;
+        await runWithButton(event.currentTarget, () => api('staff.logout', {}), '退出中...');
+        await refreshAuthState({ guard: false });
+        this.busy = false;
+        go('/cloud-login', true);
+      }
+    },
+    template: `
+      <main class="shell compact">
+        <section class="card">
+          <p class="eyebrow">// 本场值班确认</p>
+          <h1>值班码</h1>
+          <p class="muted">干事进工作台前需要验证本场活动值班码，码由当班负责人发放。</p>
+          <form class="form" @submit.prevent="submit">
+            <label>值班码
+              <input v-model="dutyCode" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="输入本场值班码" required>
+            </label>
+            <p v-if="message" class="notice danger">{{ message }}</p>
+            <button class="button primary" type="submit" :disabled="busy">{{ busy ? '验证中...' : '进入工作台' }}</button>
+          </form>
+          <p class="muted">换人操作请先退出当前账号。</p>
+          <button class="button" type="button" :disabled="busy" @click="switchAccount">退出并换账号</button>
         </section>
       </main>
     `
@@ -602,7 +870,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     methods: {
       async submit(event) {
         const button = event.submitter || event.currentTarget.querySelector('[type="submit"]');
-        const data = await runWithButton(button, () => api('staff.login', formToPayload(event.currentTarget)), '登录中...');
+        const payload = formToPayload(event.currentTarget);
+        payload.fingerprint = collectDeviceFingerprint();
+        const data = await runWithButton(button, () => api('staff.login', payload), '登录中...');
         showGlobalMessage(data);
         if (data.success) {
           await refreshAuthState();
@@ -612,7 +882,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     },
     template: `
       <main class="shell compact">
-        <header class="topbar"><a href="#/">飞扬大修</a><span>管理员登录</span></header>
+        <header class="topbar"><a href="#/" class="topbar-logo"><img src="assets/feiyang-logo.png" alt="飞扬大修"></a><span>管理员登录</span></header>
         <section class="card">
           <h1>管理员登录</h1>
           <form class="form" @submit.prevent="submit">
@@ -620,6 +890,424 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
             <button class="button primary" type="submit">登录</button>
           </form>
+        </section>
+      </main>
+    `
+  };
+
+// 2026-12-14 新增：网页端扫码登录（主站二维码 → 主站令牌 → 大修岗位会话）
+  // 主站只证明「你是这个账号」，进哪个页面由 SSO 返回的大修岗位 role 决定，
+  // 绝不用 fy_users.role 推断——主站 admin 不等于大修 admin。
+  const CloudLoginPage = {
+    data() {
+      return {
+        phase: 'loading',
+        message: '',
+        sessionId: '',
+        pollToken: '',
+        timer: null,
+        tick: null,
+        remain: 120,
+        staff: null,
+        accessToken: '',
+        dutyCode: '',
+        dutyBusy: false,
+        realname: '',
+        theme: document.documentElement.getAttribute('data-theme') || 'dark'
+      };
+    },
+    computed: {
+      tip() {
+        if (this.phase === 'loading') return '正在生成登录码…';
+        if (this.phase === 'scanned') return '已扫码，请在手机上点「确认登录」';
+        if (this.phase === 'duty') return '扫码已确认，还差今天的值班码';
+        if (this.phase === 'done') return '登录成功，正在进入…';
+        if (this.phase === 'error') return '登录码不可用';
+        return '请用「飞扬」小程序扫一扫，确认后自动进入';
+      }
+    },
+    methods: {
+      toggleTheme() {
+        const next = this.theme === 'light' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', next);
+        this.theme = next;
+        try { localStorage.setItem('fy-theme', next); } catch (err) {}
+      },
+      async fyPost(path, body) {
+        try {
+          const res = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body || {})
+          });
+          const text = await res.text();
+          try {
+            return text ? JSON.parse(text) : {};
+          } catch {
+            return { success: false, message: '服务返回内容无法解析' };
+          }
+        } catch (error) {
+          return { success: false, message: '网络请求失败：' + (error?.message || '') };
+        }
+      },
+      stopTimers() {
+        if (this.timer) { clearInterval(this.timer); this.timer = null; }
+        if (this.tick) { clearInterval(this.tick); this.tick = null; }
+      },
+      async startQr() {
+        this.stopTimers();
+        this.phase = 'loading';
+        this.message = '';
+        const data = await this.fyPost('../../v1/user/qrlogin_create.php', {});
+        if (!data.success) {
+          this.phase = 'error';
+          this.message = data.message || '登录码生成失败，请稍后重试';
+          return;
+        }
+        this.sessionId = data.session_id;
+        this.pollToken = data.poll_token;
+        this.remain = Number(data.expires_in || 120);
+        this.phase = 'waiting';
+        this.$nextTick(() => this.renderQr(data.qr_payload));
+        this.tick = setInterval(() => {
+          this.remain -= 1;
+          if (this.remain <= 0) {
+            this.stopTimers();
+            this.phase = 'error';
+            this.message = '登录码已过期，请点刷新';
+          }
+        }, 1000);
+        this.timer = setInterval(() => this.poll(), 2000);
+      },
+      renderQr(text) {
+        const target = this.$refs.qr;
+        if (!target || !window.QRCode || !text) return;
+        target.innerHTML = '';
+        new QRCode(target, {
+          text,
+          width: 220,
+          height: 220,
+          colorDark: '#172033',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      },
+      async poll() {
+        const data = await this.fyPost('../../v1/user/qrlogin_poll.php', {
+          session_id: this.sessionId,
+          poll_token: this.pollToken
+        });
+        const status = String(data.status || '');
+        if (status === 'pending') {
+          if (data.scanned) this.phase = 'scanned';
+          return;
+        }
+        if (status === 'scanned') {
+          this.phase = 'scanned';
+          return;
+        }
+        if (status === 'confirmed') return;
+        if (status === 'login_ok') {
+          this.stopTimers();
+          await this.exchange(data.access_token);
+          return;
+        }
+        this.stopTimers();
+        this.phase = 'error';
+        if (status === 'expired') this.message = '登录码已过期，请点刷新';
+        else if (status === 'cancelled') this.message = '手机上已拒绝登录';
+        else if (status === 'consumed') this.message = '登录码已被使用，请刷新';
+        else this.message = data.message || '登录失败，请刷新重试';
+      },
+      // 扫码确认后拿到主站令牌：先换大修会话；干事名册命中但没带值班码时，
+      // 后端回 428 + need_duty_code，前端切到中间页收码，再用同一个令牌提交一次。
+      // 令牌不换、uid 也不由前端给——uid 永远是后端拿这个令牌去 getSelf 自己取的。
+      async exchange(token) {
+        this.accessToken = token || '';
+        // 扫码拿到令牌即暂存：后续技术员页在同标签页内可凭它再换一次技术员会话，不必重扫
+        writeMainToken(this.accessToken);
+        this.phase = 'done';
+        const data = await api('fusion.staff.sso', {
+          access_token: this.accessToken,
+          fingerprint: collectDeviceFingerprint()
+        });
+        if (!data.success) {
+          if (data.status === 428 && data.data && data.data.need_duty_code) {
+            this.realname = data.data.realname || '';
+            this.dutyCode = '';
+            this.phase = 'duty';
+            this.message = '';
+            return;
+          }
+          this.phase = 'error';
+          this.message = data.message || '该飞扬账号未开通大修权限';
+          return;
+        }
+        // 2026-12-16：fusion.staff.sso 只在技术员已入册（source_table=fy_users 且 status=active）时建技术员会话；
+        // 未入册的 fy_users 账号会落到机主分支（success + data.owner）。这里按刷新后的真实会话判断：
+        // 既不是干事、也不是技术员（机主身份）时，追加一次技术员自动登录尝试；命中落 /tech，
+        // 不命中则维持原有落点——机主扫码仍进 /owner，这一分支不能被吞掉。
+        const authState = await refreshAuthState();
+        if (!authState?.staff && !authState?.technician) {
+          const auto = await api('technician.auto_login', { token: this.accessToken });
+          if (auto.success) {
+            await refreshAuthState();
+            setTimeout(() => go('/tech'), 300);
+            return;
+          }
+        }
+        await this.enterByLanding(data.data);
+      },
+      async submitDuty() {
+        if (this.dutyBusy) return;
+        const code = String(this.dutyCode || '').trim();
+        if (code.length < 4) {
+          showGlobalMessage({ success: false, message: '值班码至少 4 位' });
+          return;
+        }
+        this.dutyBusy = true;
+        const data = await api('fusion.staff.sso', {
+          access_token: this.accessToken,
+          duty_code: code,
+          fingerprint: collectDeviceFingerprint()
+        });
+        this.dutyBusy = false;
+        if (!data.success) {
+          this.message = data.message || '值班码不正确';
+          if (data.data && data.data.need_duty_code) {
+            this.phase = 'duty';
+            return;
+          }
+          this.phase = 'error';
+          return;
+        }
+        await this.enterByLanding(data.data);
+      },
+      async enterByLanding(payload) {
+        // 落点按账号真实权限算：admin 进四入口主页面，其余进自己那页。
+        // 后端的 landing 只作为兜底（它把 admin 直接给成 /admin/orders，与主页面规则冲突）。
+        this.phase = 'done';
+        const authState = await refreshAuthState();
+        const landing = landingFor(authState) || payload?.landing || '/hub';
+        setTimeout(() => go(landing), 300);
+      }
+    },
+    mounted() {
+      // account 回调的两种回送：need=duty（干事共用账号必须走「扫码 → 值班码」两步）
+      // 与 error=（统一认证失败/超时/账号异常）。提示要等 startQr 把 message 清空之后再挂上去。
+      const hash = window.location.hash || '';
+      let notice = '';
+      if (/need=duty/.test(hash)) {
+        notice = '干事共用账号要走「扫码 → 填值班码」两步，请用上面的二维码';
+      } else {
+        const m = /[?&]error=([^&]*)/.exec(hash);
+        if (m) {
+          try { notice = decodeURIComponent(m[1]); } catch { notice = '统一认证未完成，请重试'; }
+        }
+      }
+      this.startQr().then(() => { if (notice) this.message = notice; });
+    },
+    unmounted() {
+      this.stopTimers();
+    },
+    template: `
+      <div class="fyx">
+        <button class="fyx-theme" type="button" :title="theme === 'light' ? '切换到夜间' : '切换到日间'" @click="toggleTheme">{{ theme === 'light' ? 'LIGHT' : 'DARK' }}</button>
+        <div class="fyx-brand">
+          <span class="fyx-chip">FOC · REPAIR</span>
+          <h1 class="fyx-h1">飞扬大修<span>.</span></h1>
+          <p class="fyx-lead">设备维修活动的一体化现场系统。技术员接单维修、值班位现场流转、管理员全程调度。</p>
+
+          <ol class="fyx-steps">
+            <li><b>01</b><i>扫码</i></li>
+            <li><b>02</b><i>认身份</i></li>
+            <li><b>03</b><i>进岗位</i></li>
+          </ol>
+
+          <div class="fyx-owner">
+            <img class="fyx-mp" src="assets/miniprogram-code.jpg" alt="云上飞扬小程序码">
+            <div class="fyx-owner-body">
+              <span class="fyx-label">Owner · 机主</span>
+              <p>微信扫这张码进「云上飞扬」：填单、查进度、取机签字都在里面办，用同一个飞扬账号登录就行。</p>
+              <p class="fyx-note">没有飞扬账号、也不方便登录：到 5 号位当面核对工单号和开单手机号，经你同意后由干事代签，取机记录会注明「干事代签」。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="fyx-stage">
+          <div class="fyx-card">
+            <div class="fyx-ticket"></div>
+
+            <template v-if="phase === 'duty'">
+              <span class="fyx-label">Duty · 值班确认</span>
+              <h2 class="fyx-h2">今天值班吗</h2>
+              <p class="fyx-sub">扫码已确认{{ realname ? '：' + realname : '' }}。不在名册里的人到不了这一步。</p>
+              <form class="fyx-form" @submit.prevent="submitDuty">
+                <input class="fyx-input" type="text" v-model="dutyCode" inputmode="numeric" autocomplete="one-time-code" placeholder="输入今天的值班码" required>
+                <button class="fyx-btn solid" type="submit" :disabled="dutyBusy">{{ dutyBusy ? '校验中…' : '进入工作台' }}</button>
+              </form>
+              <p class="fyx-msg" v-if="message">{{ message }}</p>
+              <p class="fyx-note">值班码当天有效，收工后自动失效，失效后需要重新扫码。</p>
+            </template>
+
+            <template v-else>
+              <span class="fyx-label">Ticket · 登录</span>
+              <div class="fyx-scanner">
+                <span class="fyx-corner tl"></span>
+                <span class="fyx-corner tr"></span>
+                <span class="fyx-corner bl"></span>
+                <span class="fyx-corner br"></span>
+                <div ref="qr" class="fyx-qr"></div>
+                <div class="fyx-scanline"></div>
+              </div>
+              <div class="fyx-meta">
+                <span class="fyx-tip">{{ tip }}</span>
+                <span class="fyx-clock" v-if="phase === 'waiting'">{{ remain }}s</span>
+              </div>
+              <p class="fyx-msg" v-if="message">{{ message }}</p>
+              <div class="fyx-actions">
+                <button class="fyx-btn" type="button" @click="startQr">刷新二维码</button>
+                <a class="fyx-btn solid" href="api/index.php?route=auth.fy_start">用飞扬账号登录</a>
+              </div>
+              <p class="fyx-note">通行密钥 / 扫码 / 邮箱 / 手机号 · 由飞扬账号统一认证。干事扫码通过后还要填当天值班码。</p>
+            </template>
+          </div>
+          <p class="fyx-foot">登录只有两条路：扫码，或用飞扬账号登录。口令登录已停用。</p>
+        </div>
+      </div>
+    `
+  };
+
+  // 2026-12-15 顶栏「切换身份」：只列出这个账号真有权限进的页面，当前页自动剔除。
+  // 没有登录身份时整块不渲染，机主公开页不受影响。
+  const RoleSwitcher = {
+    data() {
+      return { auth: null };
+    },
+    computed: {
+      currentPath() {
+        const hash = String(window.location.hash || '').replace(/^#/, '');
+        return hash.split('?')[0] || '';
+      },
+      pages() {
+        if (!this.auth) return [];
+        // 没有真实身份（匿名访客）不挂「切换身份」：那一栏点了也只会再撞一次登录门
+        if (!(this.auth.staff || this.auth.technician || this.auth.owner)) return [];
+        return reachablePages(this.auth).filter((item) => item.path !== this.currentPath);
+      },
+      switchable() {
+        return this.pages.length > 0;
+      }
+    },
+    mounted() {
+      this.auth = typeof window.FDX_GET_AUTH === 'function' ? window.FDX_GET_AUTH() : null;
+    },
+    template: `
+      <nav v-if="switchable" class="role-switch" aria-label="切换身份">
+        <span class="role-switch-label">切换</span>
+        <a v-for="item in pages" :key="item.path" class="role-switch-link" :href="'#' + item.path"><i>{{ item.no }}</i>{{ item.label }}</a>
+      </nav>
+    `
+  };
+
+  // 2026-12-15 主页面：登录后统一落这里，按账号持有的身份给出四个入口。
+  // 同一 staff 可以同时是管理员 / 技术员 / 干事 / 机主，四个入口共用同一个账号指纹，
+  // 活动与工单不因切换身份重复计数。
+  const HubPage = {
+    props: ['staff', 'roleLabel', 'technician'],
+    data() {
+      return {
+        activity: null,
+        stats: {}
+      };
+    },
+    computed: {
+      isAdmin() {
+        return (this.staff?.role || '') === 'admin';
+      },
+      canDuty() {
+        return ['admin', 'staff', 'duty'].includes(this.staff?.role || '');
+      },
+      hasTechnician() {
+        return !!this.technician;
+      },
+      activityLine() {
+        if (!this.activity) return '未设置当前活动';
+        return [this.activity.name, this.activity.activity_date, this.activity.location].filter(Boolean).join(' · ');
+      },
+      identityLine() {
+        // 技术员编号不再挂在顶栏小字上：编号是工牌卡面最底下那一行（见 TechPage 的 tech-plate 编号层），
+        // 顶栏只留姓名与岗位，导航条保持干净。
+        const parts = [this.staff?.display_name || ''];
+        if (this.roleLabel) parts.push(this.roleLabel);
+        return parts.filter(Boolean).join(' · ');
+      }
+    },
+    methods: {
+      async load() {
+        const result = await api('dashboard.stats', null, 'GET');
+        if (!result.success) return;
+        this.activity = result.data.activity || null;
+        this.stats = result.data.stats || {};
+      },
+      async logout(event) {
+        const data = await runWithButton(event.currentTarget, () => api('staff.logout', {}), '退出中...');
+        if (data.success) {
+          await refreshAuthState();
+          go('/login');
+        }
+        else showGlobalMessage(data);
+      }
+    },
+    mounted() {
+      this.load();
+      this.timer = window.setInterval(() => !document.hidden && this.load(), 30000);
+    },
+    unmounted() {
+      window.clearInterval(this.timer);
+    },
+    template: `
+      <main class="shell home">
+        <header class="ops-topbar">
+          <a class="brand-mark" href="#/hub"><img src="assets/feiyang-logo.png" alt="飞扬大修" class="brand-logo"></a>
+          <div class="topbar-actions">
+            <span>{{ identityLine }}</span>
+            <button class="button" type="button" @click="logout">退出</button>
+          </div>
+        </header>
+        <section class="hero">
+          <p class="brand-line">FEIYANG CLUB · MAINTENANCE SYSTEM</p>
+          <p class="eyebrow">// FEIYANG · 大修主页面</p>
+          <h1>{{ staff.display_name }}</h1>
+          <div class="ops-meta">{{ activityLine }}</div>
+          <p class="lead">四个入口对应四类身份。账号持有哪几类，就出现哪几个入口。</p>
+          <div class="entry-grid">
+            <a v-if="isAdmin" class="entry-card entry-primary" href="#/admin/orders">
+              <span class="entry-no">NO.01</span>
+              <span class="entry-label">管理后台</span>
+              <span class="entry-desc">活动 / 订单派发 / 技术员名册 / 值班码 / 接单统计</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a v-if="hasTechnician" class="entry-card entry-card-tech" href="#/tech">
+              <span class="entry-no">NO.02</span>
+              <span class="entry-label">技术员工作台</span>
+              <span class="entry-desc">扫码领单 · 开工留证 · 完工提交 · 历史记录</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a v-if="canDuty" class="entry-card" href="#/workbench">
+              <span class="entry-no">NO.03</span>
+              <span class="entry-label">干事工作台</span>
+              <span class="entry-desc">1/4 接机 · 6 号取机派单 · 5 号通知取机</span>
+              <span class="entry-arrow">→</span>
+            </a>
+            <a class="entry-card" href="#/owner">
+              <span class="entry-no">NO.04</span>
+              <span class="entry-label">机主</span>
+              <span class="entry-desc">提交送修单 · 查询维修进度</span>
+              <span class="entry-arrow">→</span>
+            </a>
+          </div>
+          <p class="app-note">四个入口共用同一个账号指纹（staff #{{ staff.id }}），活动与工单只记录一次，不因切换身份重复计数。机主进度查询走 <a href="#/query">#/query</a>。</p>
         </section>
       </main>
     `
@@ -692,8 +1380,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     template: `
       <main class="ops-shell">
         <header class="ops-topbar">
-          <a class="brand-mark" href="#/">飞扬大修</a>
+          <a class="brand-mark" href="#/"><img src="assets/feiyang-logo.png" alt="飞扬大修" class="brand-logo"></a>
           <div class="topbar-actions">
+            <role-switcher></role-switcher>
             <span>{{ staff.display_name }} · {{ roleLabel }}</span>
             <button class="button" type="button" @click="logout">退出</button>
           </div>
@@ -746,8 +1435,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               </div>
             </section>
             <section v-if="staff.role === 'admin'" class="ops-panel compact-panel">
-              <h2>管理</h2>
-              <a class="button primary full-button" href="#/admin/orders">进入管理后台</a>
+              <h2>入口</h2>
+              <a class="button full-button" href="#/hub">回主页面</a>
+              <a class="button primary full-button" href="#/admin/orders">管理后台</a>
             </section>
           </aside>
         </section>
@@ -1007,7 +1697,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     },
     template: `
       <main class="shell">
-        <Topbar label="订单录入" home="#/workbench"></Topbar>
+        <Topbar label="订单录入" home="#/hub"></Topbar>
         <section class="card">
           <h1>订单录入</h1>
           <div v-if="intakeClosed" class="notice danger intake-closed-banner">
@@ -1254,7 +1944,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           <span class="muted">{{ filteredOrders.length }}/{{ orders.length }} 单</span>
         </div>
         <form class="toolbar current-orders-toolbar" @submit.prevent="load">
-          <input v-model="q" type="search" placeholder="搜索编号、姓名、手机号、设备、故障、技术员">
+          <input v-model="q" type="search" placeholder="4 位单号 / 手机号（管理员可输姓名或号段）">
           <select v-model="status">
             <option value="">全部状态</option>
             <option v-for="item in statusOptions" :key="item[0]" :value="item[0]">{{ item[1] }}</option>
@@ -1447,7 +2137,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     },
     template: `
       <main class="ops-shell">
-        <header class="ops-topbar"><a class="brand-mark" href="#/workbench">飞扬大修</a><span>6 号位领取机器</span></header>
+        <header class="ops-topbar"><a class="brand-mark" href="#/hub"><img src="assets/feiyang-logo.png" alt="飞扬大修" class="brand-logo"></a><span>6 号位领取机器</span></header>
         <p class="notice danger dispatch-damage-notice" :class="{ 'new-order-flash': newOrderFlash }">⚠ 外观检查提醒：领取机器时如发现外观明显损坏（划痕、磕碰、屏幕破损、掉漆等），请务必先拍照留证再派单，避免后续责任纠纷。本环节拍照为提醒项、非强制。</p>
         <section class="ops-panel">
           <div class="queue-head"><div><p class="eyebrow">6 号位</p><h1>{{ activeTab.label }}</h1></div><div class="queue-counter"><strong>{{ filtered.length }}</strong><span>{{ filtered.length }}/{{ activeStatusTotal }} 单</span></div></div>
@@ -1522,7 +2212,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   const ServicePage = {
     mixins: [QueueMixin],
     data() {
-      return { orders: [], search: '', activeStatus: 'repairing', completeOrder: null, pickupOrder: null, sms: null, pickupConfirmOrder: null, evidenceOrder: null, evidenceInputFiles: null, evidenceBusy: false, evidenceResult: '', pickupEvidenceFiles: null, pickupEvidenceBusy: false, pickupEvidenceResult: '', newOrderFlash: false };
+      return { orders: [], search: '', activeStatus: 'repairing', completeOrder: null, pickupOrder: null, sms: null, pickupConfirmOrder: null, pickupTicket: null, evidenceOrder: null, evidenceInputFiles: null, evidenceBusy: false, evidenceResult: '', pickupEvidenceFiles: null, pickupEvidenceBusy: false, pickupEvidenceResult: '', newOrderFlash: false, reviews: [], reviewsLoading: false, reviewSummary: null, reviewBusyId: 0, reviewReject: null, reviewNotes: '' };
     },
     computed: {
       statusTabs() {
@@ -1547,6 +2237,18 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       activeStatusOrders() {
         return this.orders.filter((order) => order.status === this.activeStatus);
       },
+      // 取机确认弹窗里的留证覆盖：只看前面号位和技术员拍过的，5 号位据此决定要不要补拍
+      pickupCoverage() {
+        const order = this.pickupConfirmOrder;
+        if (!order) return [];
+        return [
+          ['intake', '1/4 号位接机'],
+          ['dispatch', '6 号位派单'],
+          ['pre_repair', '技术员开工前'],
+          ['post_repair', '技术员完工'],
+          ['receive', '5 号位收机']
+        ].map(([node, label]) => ({ node, label, count: evidenceCountOf(order, node) }));
+      },
       filtered() {
         return this.activeStatusOrders.filter(this.matches);
       }
@@ -1562,6 +2264,89 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         this.orders = results.flatMap((item) => item.data.orders || []);
         flashOnNew(this, this.orders.map((o) => o.id), 'newOrderFlash', 5000);
+      },
+      // 生成一次性取机口令：让机主在自己设备上签字，干事不代画
+      async issuePickupTicket(order) {
+        const data = await api('pickup.ticket', { order_id: order.id });
+        if (!data.success) {
+          showGlobalMessage(data);
+          return;
+        }
+        this.pickupTicket = { ...(data.data || {}), order };
+        await nextTick();
+        const target = this.$refs.pickupTicketQr;
+        if (target && window.QRCode && this.pickupTicket.token) {
+          target.innerHTML = '';
+          new QRCode(target, {
+            text: this.pickupTicket.token,
+            width: 240,
+            height: 240,
+            colorDark: '#172033',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+      },
+      // 二维码内容是票据原文，现场需要手输兜底时复制这一串
+      async copyPickupToken() {
+        const token = this.pickupTicket && this.pickupTicket.token;
+        if (!token) return;
+        try {
+          await navigator.clipboard.writeText(token);
+          showGlobalMessage({ success: true, message: '二维码内容已复制，可粘到扫码框手输' });
+        } catch (e) {
+          window.prompt('复制下面这串二维码内容', token);
+        }
+      },
+      // 取机复核队列：机主签完落在这次活动的记录里，5 号位逐条核
+      async loadReviews() {
+        this.reviewsLoading = true;
+        try {
+          const data = await api('pickup.reviews&limit=40', null, 'GET');
+          if (!data.success) {
+            showGlobalMessage(data);
+            return;
+          }
+          this.reviews = (data.data && data.data.records) || [];
+          this.reviewSummary = (data.data && data.data.summary) || null;
+        } finally {
+          this.reviewsLoading = false;
+        }
+      },
+      reviewLabel(status) {
+        if (status === 'approved') return '复核通过';
+        if (status === 'rejected') return '复核异常';
+        return '待复核';
+      },
+      async decideReview(row, decision, notes) {
+        if (!row || this.reviewBusyId) return;
+        this.reviewBusyId = row.order_id;
+        try {
+          const data = await api('pickup.review', {
+            order_id: row.order_id,
+            decision,
+            notes: notes || ''
+          });
+          showGlobalMessage(data);
+          if (!data.success) return;
+          this.reviewReject = null;
+          this.reviewNotes = '';
+          await this.loadReviews();
+        } finally {
+          this.reviewBusyId = 0;
+        }
+      },
+      openReject(row) {
+        this.reviewReject = row;
+        this.reviewNotes = '';
+      },
+      async submitReject() {
+        const notes = (this.reviewNotes || '').trim();
+        if (!notes) {
+          showGlobalMessage({ success: false, message: '写一句哪里对不上，方便事后追' });
+          return;
+        }
+        await this.decideReview(this.reviewReject, 'rejected', notes);
       },
       openComplete(order) {
         this.completeOrder = order;
@@ -1665,6 +2450,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     },
     mounted() {
       this.load();
+      this.loadReviews();
       this.timer = window.setInterval(() => !document.hidden && this.load(), 6000);
     },
     unmounted() {
@@ -1672,7 +2458,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     },
     template: `
       <main class="ops-shell">
-        <header class="ops-topbar"><a class="brand-mark" href="#/workbench">飞扬大修</a><span>5 号位送还与取机</span></header>
+        <header class="ops-topbar"><a class="brand-mark" href="#/hub"><img src="assets/feiyang-logo.png" alt="飞扬大修" class="brand-logo"></a><span>5 号位送还与取机</span></header>
         <p class="notice danger service-workflow-notice" :class="{ 'new-order-flash': newOrderFlash }">⚠ 5号位须知：①接到修好的机器先给机主发短信通知（避免遗忘），并检查整体有无划痕损伤，发现后拍照留存；②交机给机主时务必提醒机主确认责任归属。</p>
         <section class="ops-panel">
           <div class="queue-head"><div><p class="eyebrow">5 号位</p><h1>{{ activeTab.label }}</h1></div><div class="queue-counter"><strong>{{ filtered.length }}</strong><span>{{ filtered.length }}/{{ activeStatusTotal }} 单</span></div></div>
@@ -1695,11 +2481,13 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                 <template v-if="order.status === 'ready_for_pickup'">
                   <button class="button" type="button" @click="openEvidence(order)">收机留证{{ countBadge(order, 'receive') }}</button>
                   <button class="button" type="button" @click="showSms(order, $event)">短信通知</button>
-                  <button class="button primary" type="button" @click="openPickup(order)">确认取机</button>
+                  <button class="button" type="button" @click="issuePickupTicket(order)">发取机口令</button>
+                  <button class="button primary" type="button" @click="openPickup(order)">代签取机</button>
                 </template>
                 <template v-else-if="order.status === 'notified'">
                   <button class="button" type="button" @click="openEvidence(order)">收机留证{{ countBadge(order, 'receive') }}</button>
-                  <button class="button primary" type="button" @click="openPickup(order)">确认取机</button>
+                  <button class="button" type="button" @click="issuePickupTicket(order)">发取机口令</button>
+                  <button class="button primary" type="button" @click="openPickup(order)">代签取机</button>
                 </template>
                 <button v-else class="button primary" type="button" @click="openComplete(order)">登记修完</button>
               </div>
@@ -1708,6 +2496,45 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           </div>
         </section>
         <CurrentOrdersPanel></CurrentOrdersPanel>
+        <section class="ops-panel pickup-review-panel">
+          <div class="section-head">
+            <div><p class="eyebrow">// PICKUP REVIEW · 取机复核</p><h1>机主签完字，你复核</h1></div>
+            <div class="queue-counter"><strong>{{ (reviewSummary && reviewSummary.pending) || 0 }}</strong><span>待复核</span></div>
+          </div>
+          <p class="notice warn">机主在自己手机上签完，单子落到这里。核对签名和工单对得上就点「通过」；对不上点「标异常」并写清原因——这条会记进取机记录，事后有争议就靠它。</p>
+          <div class="review-list">
+            <article class="review-card" v-for="row in reviews" :key="row.id">
+              <div class="order-heading">
+                <strong>{{ row.order_no }}</strong>
+                <span class="status-pill" :class="row.review_status === 'rejected' ? 'sms-unsent-pill' : (row.review_status === 'approved' ? 'sms-sent-pill' : '')">{{ reviewLabel(row.review_status) }}</span>
+                <span class="muted">{{ row.pickup_time }}</span>
+              </div>
+              <p>{{ row.customer_name || '—' }} · {{ [row.device_type, row.device_model].filter(Boolean).join(' / ') || '—' }}</p>
+              <p class="muted">签字渠道：{{ row.sign_channel === 'owner' ? '机主本人设备' : '干事代签' }}{{ row.reviewed_at ? ' · 复核于 ' + row.reviewed_at : '' }}{{ row.review_notes ? ' · ' + row.review_notes : '' }}</p>
+              <ul class="evidence-coverage review-evidence">
+                <li v-for="ev in row.evidence" :key="ev.node" :class="{ 'is-missing': !ev.count }"><span>{{ ev.label }}</span><strong>{{ ev.count ? ev.count + ' 张' : '未拍' }}</strong></li>
+              </ul>
+              <img v-if="row.customer_signature" class="signature-preview" :src="row.customer_signature" alt="机主签字">
+              <div class="form-actions" v-if="row.review_status === 'pending'">
+                <button class="button primary" type="button" :disabled="reviewBusyId === row.order_id" @click="decideReview(row, 'approved')">通过</button>
+                <button class="button danger" type="button" :disabled="reviewBusyId === row.order_id" @click="openReject(row)">标异常</button>
+              </div>
+            </article>
+            <div v-if="!reviews.length" class="empty">{{ reviewsLoading ? '加载中…' : '这次活动还没有取机签字记录' }}</div>
+          </div>
+        </section>
+        <div v-if="reviewReject" class="modal" aria-hidden="false">
+          <div class="modal-backdrop" @click="reviewReject = null"></div>
+          <section class="modal-panel">
+            <div class="section-head"><h1>标记复核异常 · {{ reviewReject.order_no }}</h1><button class="button" type="button" @click="reviewReject = null">关闭</button></div>
+            <p class="muted">写清哪里对不上：签名不是机主本人、工单与设备不符、外壳损伤没留证等。</p>
+            <label>异常原因<textarea v-model="reviewNotes" rows="3" maxlength="200" placeholder="例如：签名与机主姓名对不上，现场由他人代签未说明"></textarea></label>
+            <div class="form-actions">
+              <button class="button" type="button" @click="reviewReject = null">取消</button>
+              <button class="button danger" type="button" :disabled="reviewBusyId === reviewReject.order_id" @click="submitReject">确认标异常</button>
+            </div>
+          </section>
+        </div>
         <div v-if="completeOrder" class="modal" aria-hidden="false">
           <div class="modal-backdrop" @click="completeOrder = null"></div>
           <section ref="completeModal" class="modal-panel modal-panel-wide">
@@ -1739,9 +2566,32 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <p>请确保电脑无维修造成的损坏，并确认<strong>飞扬俱乐部及相关技术员不承担任何后续问题相关责任</strong>。</p>
               <p class="muted">确认后才能进入机主签字环节。</p>
             </div>
+            <div class="pickup-coverage">
+              <strong>留证覆盖（前面号位与技术员）</strong>
+              <p class="muted">外壳有新增损伤才补拍，下面已拍过的节点不重复拍。</p>
+              <ul class="evidence-coverage">
+                <li v-for="row in pickupCoverage" :key="row.node" :class="{ 'is-missing': !row.count }"><span>{{ row.label }}</span><strong>{{ row.count ? row.count + ' 张' : '未拍' }}</strong></li>
+              </ul>
+            </div>
             <div class="form-actions">
               <button class="button" type="button" @click="pickupConfirmOrder = null">取消</button>
               <button class="button danger" type="button" @click="confirmPickupNotice">我已确认，进入签字</button>
+            </div>
+          </section>
+        </div>
+        <div v-if="pickupTicket" class="modal" aria-hidden="false">
+          <div class="modal-backdrop" @click="pickupTicket = null"></div>
+          <section class="modal-panel pickup-ticket-panel">
+            <div class="section-head"><h1>取机口令</h1><button class="button" type="button" @click="pickupTicket = null">关闭</button></div>
+            <p class="muted">工单 {{ pickupTicket.order_no }} · 有效期至 {{ pickupTicket.expires_at }}</p>
+            <p class="pickup-ticket-code">{{ pickupTicket.passcode }}</p>
+            <div ref="pickupTicketQr" class="fyx-qr" style="width:240px;height:240px;margin:8px auto 16px;"></div>
+            <p>机主本人扫码确认，代取请报口令：{{ pickupTicket.passcode }}</p>
+            <p><button class="fyx-btn" @click="copyPickupToken">复制二维码内容</button></p>
+            <p>把口令当面告诉机主，让机主用<strong>自己的手机</strong>打开 <code>focapp.feiyang.ac.cn/public/newrepair/index.html#/pickup</code>，填工单编号、开单手机号和这个口令后手写签名。</p>
+            <p class="notice warn">口令只能用一次，30 分钟内有效。机主签完这单会自动变成已完成，等你复核。</p>
+            <div class="form-actions">
+              <button class="button" type="button" @click="pickupTicket = null">知道了</button>
             </div>
           </section>
         </div>
@@ -1785,7 +2635,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   };
 
   const TechPage = {
-    props: ['technician', 'wechat', 'error', 'claim', 'techNext'],
+    props: ['technician', 'wechat', 'error', 'claim', 'techNext', 'adminView'],
     data() {
       return {
         orders: [],
@@ -1793,6 +2643,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         detailOrder: null,
         reloginPending: false,
         draftCleanup: null,
+        plateCtl: null,
+        plateDragging: false,
         restoredDraftOrderId: null,
         keepAliveBusy: false,
         lastKeepAliveAt: 0,
@@ -1810,7 +2662,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         evidenceBusy: false,
         evidenceResult: '',
         pendingStartOrder: null,
-        newOrderFlash: false
+        newOrderFlash: false,
+        autoLoginBusy: false,
+        // 技术员页默认只看当前活动的单；scopeAll 是显式往期视图（API 走 scope=all）。
+        scopeAll: false,
+        activityInfo: null
       };
     },
     computed: {
@@ -1819,9 +2675,66 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       historyOrders() {
         return this.orders.filter((order) => !['assigned', 'repairing'].includes(order.status));
+      },
+      // 往期视图里没有「在修」的单，直接列全部；当前视图只列在修的，
+      // 已完成单仍旧收在下面的「历史记录」折叠块里。
+      listOrders() {
+        return this.scopeAll ? this.orders : this.activeOrders;
+      },
+      // 工牌「本场活动」信息条：以接口回传的当前活动为准，退回手上的单，都没有才是占位。
+      activityName() {
+        if (this.activityInfo && this.activityInfo.name) return this.activityInfo.name;
+        const order = this.orders[0] || this.pool[0] || null;
+        return (order && order.activity_name) || '—';
+      },
+      // 工牌编号：只认 fdx_technicians.id（技术员名册主键），四位补零；缺失就占位，绝不拿 uid / 学号 / 手机号顶替。
+      techNo() {
+        const raw = this.technician ? this.technician.id : null;
+        const digits = raw === null || raw === undefined ? '' : String(raw).replace(/\D/g, '');
+        if (!digits) return 'NO.————';
+        return 'NO.' + digits.padStart(4, '0');
+      },
+      scopeHint() {
+        if (this.scopeAll) return '正在查看往期工单（全部活动）';
+        if (this.activityInfo && this.activityInfo.name) {
+          return '本场活动：' + this.activityInfo.name + (this.activityInfo.activity_date ? ' · ' + this.activityInfo.activity_date : '');
+        }
+        return '系统当前未设活动，显示你名下全部工单';
+      },
+      // 空态必须点明是「本场没单」而不是没数据，否则现场会以为漏派了。
+      emptyHint() {
+        if (this.scopeAll) return '你名下没有工单记录';
+        if (this.activityInfo && this.activityInfo.name) return '本场活动「' + this.activityInfo.name + '」暂无分配给你的维修单';
+        return '暂无分配给你的维修单';
       }
     },
     methods: {
+      // 2026-12-16 技术员自动登录：守卫放行后，页内拿会话暂存的主站令牌再换一次技术员会话。
+      // 令牌只来自扫码 exchange 写入的 sessionStorage；autoLoginBusy 防 mounted 与 watch 并发重复提交。
+      // 成功后令牌保留在 sessionStorage（同标签页刷新不再重扫），unmount 不清；失败或无令牌一律回登录页，
+      // 不白屏、不死循环——回登录页后令牌虽在，但守卫只在进 /tech 时放行，不会在这里反复自动重试。
+      async autoLoginOnce() {
+        if (this.autoLoginBusy) return;
+        const token = readMainToken();
+        if (!token) {
+          go('/cloud-login', true);
+          return;
+        }
+        this.autoLoginBusy = true;
+        try {
+          const data = await api('technician.auto_login', { token });
+          if (data.success) {
+            await refreshAuthState();
+            // technician prop 刷新后 watch 会触发 activate()，这里不再手动 activate
+          } else {
+            go('/cloud-login', true);
+          }
+        } catch (err) {
+          go('/cloud-login', true);
+        } finally {
+          this.autoLoginBusy = false;
+        }
+      },
       serviceTypes,
       statusLabel,
       ownerLine,
@@ -1951,6 +2864,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         return { success: false, status: 401, message, authHandled: true };
       },
       async activate() {
+        // 没有技术员身份就不拉技术员工单：管理员不在技术员名册时，页面只显示提示卡
         if (!this.technician || this.timer || this.reloginPending) return;
         await this.claimIfNeeded();
         if (!this.technician || this.reloginPending) return;
@@ -2109,7 +3023,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       async load(force = false) {
         if (!force && (this.detailOrder || document.activeElement?.closest?.('.repair-form'))) return;
-        const data = await this.runTechnicianRequest(() => api('technician.orders', null, 'GET'), {
+        const route = this.scopeAll ? 'technician.orders&scope=all' : 'technician.orders';
+        const data = await this.runTechnicianRequest(() => api(route, null, 'GET'), {
           message: '登录状态已失效，请重新进入技术员入口'
         });
         if (!data.success) {
@@ -2118,10 +3033,17 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         this.orders = data.data.orders || [];
         this.pool = data.data.pool || [];
+        this.activityInfo = data.data.activity || null;
         flashOnNew(this, this.pool.map((o) => o.id), 'newOrderFlash', 5000);
         this.syncDetailOrder();
         await nextTick();
-        bindSignaturePads(this.$refs.techRepairModal);
+        if (this.technician) bindSignaturePads(this.$refs.techRepairModal);
+      },
+      // 当前活动 / 往期视图切换：换完立刻重拉，定时器后续按同一 scope 刷新。
+      toggleScope() {
+        this.scopeAll = !this.scopeAll;
+        this.closeOrder();
+        this.load(true);
       },
       evidenceCount(order, node) {
         return evidenceCountOf(order, node);
@@ -2206,24 +3128,285 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           this.closeOrder();
           await this.load();
         }
+      },
+      // 2026-12-16 工牌三维控制：一个 rAF 循环同时管「陀螺仪跟随」和「拖动旋转」，两者互斥——
+      // 抓取期间只有拖拽在写 transform，松手回正后才交还陀螺仪，不会互相抢。
+      // 陀螺仪：nx/ny 归一化到 -1..1 → rotateY = nx*14、rotateX = -ny*26，叠 ±10px 反向位移，lerp(0.12) 阻尼收敛。
+      // 旋转：位移直驱，rotateY = 按下瞬间角度 + dx*0.45deg/px，1:1 跟手，不限圈数；竖直位移叠到 rotateX（限 ±60deg），
+      //      松手 rotateX 0.5s 缓动归零；rotateY 取最后 100ms 手势速度当初始角速度，封顶 6deg/帧，
+      //      衰减随初速线性插值：慢拖（<1deg/帧）0.7 快速停，快甩（>4deg/帧）0.96 滑得久，停稳后补正到最近 180° 整数倍。
+      // 监听只挂在舞台与板身（不是 document），unmounted 全部摘掉并 cancel rAF；reduced-motion 下一律不挂，静态正面。
+      bindPlate() {
+        this.unbindPlate();
+        const stage = this.$refs.techPlateStage;
+        const plate = this.$refs.techPlate;
+        if (!stage || !plate) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const capable = !window.matchMedia('(pointer: coarse), (hover: none)').matches;
+        const GYRO_Y = 14;
+        const GYRO_X = 26;
+        const MAX_SHIFT = 10;
+        const SENS_Y = 0.45;   // deg/px：位移直驱 1:1 跟手
+        const SENS_X = 0.34;
+        const MAX_DRAG_X = 60;
+        const SLOP = 6;
+        const X_BACK_MS = 500;
+        const VEL_WINDOW_MS = 100;   // 松手前取最后 100ms 手势速度
+        const VEL_MAX = 6;           // 初角速度封顶 6deg/帧
+        const DECAY_SLOW = 0.7;      // 慢拖（<1deg/帧）快速停
+        const DECAY_FAST = 0.96;     // 快甩（>4deg/帧）滑得久
+        const V_SLOW = 1;
+        const V_FAST = 4;
+        const st = {
+          mode: 'idle',        // idle | drag | settle
+          angleY: 0,           // 绕 Y 的累计角（自由值，可为任意大）
+          angleX: 0,           // 绕 X 的即时角（拖拽期才有值）
+          velY: 0,             // 惯性角速度（deg/帧）
+          snapTarget: 0,
+          snapping: false,
+          xFrom: 0,
+          xT0: 0,
+          pointerId: null,
+          from: null,
+          moved: 0,
+          lastMoveT: 0,
+          trail: [],           // 最近 100ms 的 pointer 轨迹 {x, t}
+          raf: 0
+        };
+        const gy = { rx: 0, ry: 0, tx: 0, ty: 0 };   // 陀螺仪目标
+        const gv = { rx: 0, ry: 0, tx: 0, ty: 0 };   // 陀螺仪当前
+        // 只在「静止 + 正面对着观众」时让陀螺仪接管
+        const frontFacing = () => Math.abs(st.angleY % 360) < 0.001;
+        const gyroOn = () => capable && st.mode === 'idle' && frontFacing();
+        const paint = () => {
+          plate.style.setProperty('--ry', (st.angleY + gv.ry).toFixed(2) + 'deg');
+          plate.style.setProperty('--rx', (st.angleX + gv.rx).toFixed(2) + 'deg');
+          plate.style.setProperty('--tx', gv.tx.toFixed(2) + 'px');
+          plate.style.setProperty('--ty', gv.ty.toFixed(2) + 'px');
+        };
+        // ── 松手后的回归：Y 惯性 + 吸附，X 缓动归零，两条线并行、互不拉扯 ──
+        const stepSettle = (now) => {
+          let busy = false;
+          if (Math.abs(st.velY) > 0.4) {
+            const v = Math.abs(st.velY);
+            const t = Math.max(0, Math.min(1, (v - V_SLOW) / (V_FAST - V_SLOW)));
+            const decay = DECAY_SLOW + t * (DECAY_FAST - DECAY_SLOW);
+            st.angleY += st.velY;
+            st.velY *= decay;
+            busy = true;
+          } else {
+            st.velY = 0;
+          }
+          if (!st.snapping && !busy) {
+            st.snapping = true;
+            st.snapTarget = Math.round(st.angleY / 180) * 180;
+          }
+          if (st.snapping) {
+            const gap = st.snapTarget - st.angleY;
+            if (Math.abs(gap) < 0.12) {
+              st.angleY = st.snapTarget;
+            } else {
+              st.angleY += gap * 0.18;
+              busy = true;
+            }
+          }
+          const p = Math.min(1, (now - st.xT0) / X_BACK_MS);
+          if (p < 1) {
+            const ease = 1 - Math.pow(1 - p, 3);
+            st.angleX = st.xFrom * (1 - ease);
+            busy = true;
+          } else {
+            st.angleX = 0;
+          }
+          return busy;
+        };
+        const stepGyro = () => {
+          let busy = false;
+          ['rx', 'ry', 'tx', 'ty'].forEach((key) => {
+            const gap = gy[key] - gv[key];
+            if (Math.abs(gap) > 0.01) {
+              gv[key] += gap * 0.12;
+              busy = true;
+            } else {
+              gv[key] = gy[key];
+            }
+          });
+          return busy;
+        };
+        const tick = (now) => {
+          st.raf = 0;
+          let busy = false;
+          if (st.mode === 'settle') {
+            busy = stepSettle(now);
+            if (!busy) {
+              st.mode = 'idle';
+              st.snapping = false;
+              st.angleX = 0;
+              st.velY = 0;
+            }
+          } else if (st.mode === 'idle' && gyroOn()) {
+            busy = stepGyro();
+          }
+          paint();
+          if (busy) st.raf = window.requestAnimationFrame(tick);
+        };
+        const kick = () => {
+          if (st.raf || st.mode === 'drag') return;
+          st.raf = window.requestAnimationFrame(tick);
+        };
+        // ── 陀螺仪取样：量没被旋转过的舞台，避免拿板子投影后的包围盒自我反馈 ──
+        const onStageMove = (event) => {
+          if (!gyroOn()) return;
+          const rect = stage.getBoundingClientRect();
+          const halfW = rect.width / 2 || 1;
+          const halfH = rect.height / 2 || 1;
+          const nx = Math.max(-1, Math.min(1, (event.clientX - rect.left - halfW) / halfW));
+          const ny = Math.max(-1, Math.min(1, (event.clientY - rect.top - halfH) / halfH));
+          gy.ry = nx * GYRO_Y;
+          gy.rx = -ny * GYRO_X;
+          gy.tx = -nx * MAX_SHIFT;
+          gy.ty = -ny * MAX_SHIFT;
+          kick();
+        };
+        const onStageOut = () => {
+          if (st.mode !== 'idle') return;
+          gy.rx = 0;
+          gy.ry = 0;
+          gy.tx = 0;
+          gy.ty = 0;
+          kick();
+        };
+        // ── 拖拽旋转：水平累积绕 Y，竖直叠到 X ──
+        const onGrab = (event) => {
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          if (st.mode === 'settle') {
+            st.mode = 'idle';
+            st.snapping = false;
+            st.velY = 0;
+          }
+          st.mode = 'drag';
+          st.pointerId = event.pointerId;
+          st.moved = 0;
+          st.from = { x: event.clientX, y: event.clientY, ry: st.angleY, rx: st.angleX };
+          st.trail = [{ x: event.clientX, t: performance.now() }];
+          st.lastMoveT = performance.now();
+          if (st.raf) {
+            window.cancelAnimationFrame(st.raf);   // 陀螺仪的待办帧立刻作废，避免和拖拽抢同一帧
+            st.raf = 0;
+          }
+          gy.rx = 0;
+          gy.ry = 0;
+          gy.tx = 0;
+          gy.ty = 0;
+          gv.rx = 0;
+          gv.ry = 0;
+          gv.tx = 0;
+          gv.ty = 0;
+          plate.style.transition = 'none';
+          plate.style.willChange = 'transform';      // 提层只在拖拽期间
+          try { plate.setPointerCapture(event.pointerId); } catch (err) { /* 不支持抓取就退回普通监听 */ }
+          this.plateDragging = true;
+          paint();
+        };
+        const onDrag = (event) => {
+          if (st.mode !== 'drag' || event.pointerId !== st.pointerId) return;
+          const dx = event.clientX - st.from.x;
+          const dy = event.clientY - st.from.y;
+          st.moved = Math.max(st.moved, Math.abs(dx) + Math.abs(dy));
+          st.angleY = st.from.ry + dx * SENS_Y;
+          st.angleX = Math.max(-MAX_DRAG_X, Math.min(MAX_DRAG_X, st.from.rx - dy * SENS_X));
+          const now = performance.now();
+          st.trail.push({ x: event.clientX, t: now });
+          while (st.trail.length > 2 && now - st.trail[0].t > VEL_WINDOW_MS) st.trail.shift();
+          st.lastMoveT = now;
+          paint();
+        };
+        const settle = (event) => {
+          if (st.mode !== 'drag') return;
+          if (event && st.pointerId !== null && event.pointerId !== st.pointerId) return;
+          if (st.pointerId !== null) {
+            try { plate.releasePointerCapture(st.pointerId); } catch (err) { /* 已释放 */ }
+            st.pointerId = null;
+          }
+          this.plateDragging = false;
+          plate.style.willChange = '';
+          if (st.moved < SLOP) {
+            st.velY = 0;                                  // 点击：不转，原样停在当前面
+          } else if (performance.now() - st.lastMoveT > VEL_WINDOW_MS) {
+            st.velY = 0;                                  // 停住再松手不该甩出去
+          } else {
+            const first = st.trail[0];
+            const last = st.trail[st.trail.length - 1];
+            const dt = Math.max(1, last.t - first.t);
+            const vPerMs = (last.x - first.x) / dt;       // px/ms
+            st.velY = vPerMs * 16.7 * SENS_Y;             // 折成 deg/帧（60fps 帧长 16.7ms）
+            st.velY = Math.max(-VEL_MAX, Math.min(VEL_MAX, st.velY));
+          }
+          st.xFrom = st.angleX;
+          st.xT0 = performance.now();
+          st.snapping = false;
+          st.mode = 'settle';
+          kick();
+        };
+        plate.addEventListener('pointerdown', onGrab);
+        plate.addEventListener('pointermove', onDrag);
+        plate.addEventListener('pointerup', settle);
+        plate.addEventListener('pointercancel', settle);
+        if (capable) {
+          stage.addEventListener('pointermove', onStageMove);
+          stage.addEventListener('pointerleave', onStageOut);
+          stage.addEventListener('pointercancel', onStageOut);
+        }
+        this.plateCtl = {
+          stop: () => {
+            plate.removeEventListener('pointerdown', onGrab);
+            plate.removeEventListener('pointermove', onDrag);
+            plate.removeEventListener('pointerup', settle);
+            plate.removeEventListener('pointercancel', settle);
+            stage.removeEventListener('pointermove', onStageMove);
+            stage.removeEventListener('pointerleave', onStageOut);
+            stage.removeEventListener('pointercancel', onStageOut);
+            if (st.raf) window.cancelAnimationFrame(st.raf);
+            st.raf = 0;
+            st.mode = 'idle';
+            plate.style.transition = '';
+            plate.style.willChange = '';
+            this.plateDragging = false;
+          }
+        };
+      },
+      unbindPlate() {
+        if (!this.plateCtl) return;
+        this.plateCtl.stop();
+        this.plateCtl = null;
       }
     },
     async mounted() {
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
       window.addEventListener('focus', this.handleWindowFocus);
+      // 没有技术员会话且不是 admin 视角：先拿暂存令牌自动登录一次；失败或无令牌会被带回登录页。
+      // adminView 不介入自动登录，保留「当前账号不是技术员」卡片。
+      if (!this.technician && !this.adminView) {
+        await this.autoLoginOnce();
+      }
       await this.activate();
+      await nextTick();
+      this.bindPlate();
     },
     watch: {
       technician(value) {
         this.reloginPending = false;
         if (!value) {
+          this.unbindPlate();
           this.closeOrder();
           return;
         }
         this.activate();
+        nextTick(() => this.bindPlate());
       }
     },
     unmounted() {
+      this.unbindPlate();
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
       window.removeEventListener('focus', this.handleWindowFocus);
       window.clearInterval(this.timer);
@@ -2234,18 +3417,429 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       <main class="shell compact">
         <Topbar label="技术员工作台" home="#/"></Topbar>
         <p v-if="technician" class="notice danger tech-new-order-notice" :class="{ 'new-order-flash': newOrderFlash }">⚠ 发现明显外观问题请先拍照留证再开始维修！</p>
-        <div v-if="error" class="notice danger">登录状态异常，请重新登录。</div>
-        <section v-if="!technician" class="card">
-          <h1>技术员登录</h1>
-          <form class="form" @submit.prevent="loginWithPassword"><label>手机号或邮箱<input name="account" autocomplete="username" required></label><label>统一口令<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary" type="submit">登录</button></form>
+        <div v-if="error" class="notice danger">登录失败：{{ error }}。请重新登录。</div>
+        <section v-if="!technician && adminView" class="card">
+          <p class="eyebrow">// 技术员工作台</p>
+          <h1>当前账号不是技术员</h1>
+          <p class="muted">这个账号有管理员权限，但没有登记在技术员名册里，所以没有技术员工作台。接单、开工、完工、留证都只能在技术员本人名下发起。</p>
+          <div class="form-actions">
+            <a class="button primary" href="#/admin/orders">去管理后台</a>
+            <a class="button" href="#/hub">回主页面</a>
+          </div>
         </section>
-        <section v-else class="card">
-          <h1>{{ technician.display_name }} 的维修单</h1>
+        <section v-else-if="!technician" class="card">
+          <h1>技术员登录</h1>
+          <a class="button primary fy-login-btn" href="api/index.php?route=auth.fy_start"><span class="fy-login-icon">◉</span> 飞扬账号登录</a>
+          <p class="fy-login-hint">通行密钥 / 扫码 / 邮箱 / 手机号 · 未注册自动创建账号</p>
+          <p class="muted">口令登录已停用。账号进不去（未注册 / 状态异常）请找现场负责人处理。</p>
+        </section>
+        <section v-else class="card tech-board">
+          <div class="tech-plate-stage" ref="techPlateStage">
+            <span class="tech-plate-tick is-tl" aria-hidden="true"></span>
+            <span class="tech-plate-tick is-tr" aria-hidden="true"></span>
+            <span class="tech-plate-tick is-bl" aria-hidden="true"></span>
+            <span class="tech-plate-tick is-br" aria-hidden="true"></span>
+            <div class="tech-plate-float">
+              <div class="tech-plate-sizer">
+                <div class="tech-plate-scale">
+              <header class="tech-plate" ref="techPlate" :class="{ 'is-dragging': plateDragging }">
+                <!-- A 身份区 0,0,232,392 -->
+                <div class="sb is-a">
+                  <div class="sb-top">
+                    <span class="fn is-t"></span>
+                    <span class="fn is-l"></span>
+                    <span class="hole" style="left:9px;top:9px"></span>
+                    <span class="hole" style="left:9px;top:370px"></span>
+                    <span class="trace" style="left:20px;top:56px;width:180px"></span>
+                    <span class="trace is-v" style="left:222px;top:64px;bottom:150px"></span>
+                    <span class="silk" style="left:16px;top:344px">FY-TECH · REV.2</span>
+                    <span class="silk" style="left:16px;top:360px;opacity:.6">PCB 4-LAYER · 1.6mm</span>
+                    <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN 0521</b><em>VOID IF BROKEN</em></span>
+                    <div class="tech-el tech-el--club"><span class="tech-el__cap"><img class="tech-logo" src="assets/feiyang-logo.png" alt=""><span class="tech-club">飞扬俱乐部</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--role"><span class="tech-el__cap">// 技 术 员</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--name"><span class="tech-el__cap">{{ technician.display_name }}</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--campus"><span class="tech-el__cap"><span class="k">校区</span><span class="v">{{ technician.campus || '—' }}</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--act"><span class="tech-el__cap"><span class="k">场次</span><span class="v">{{ activityName }}</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <span class="pad" style="left:186px;top:322px"></span>
+                    <span class="pad" style="left:206px;top:322px"></span>
+                    <span class="pad" style="left:186px;top:336px"></span>
+                    <span class="pad" style="left:206px;top:336px"></span>
+                    <span class="dmat" aria-hidden="true"></span>
+                    <span class="silk" style="left:64px;top:302px">SN 0521</span>
+                    <span class="silk" style="left:64px;top:318px">JJ CAMPUS</span>
+                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
+                </div>
+
+                <!-- B 逻辑区 232,0,224,250 -->
+                <div class="sb is-b">
+                  <div class="sb-top">
+                    <span class="fn is-t"></span>
+                    <span class="trace" style="left:14px;top:112px;width:196px"></span>
+                    <span class="trace is-v" style="left:14px;top:20px;height:92px"></span>
+                    <span class="silk" style="left:14px;top:234px">REV.2</span>
+                    <div class="chip" aria-hidden="true">
+                      <div class="chip__side is-l"></div>
+                      <div class="chip__side is-r"></div>
+                      <div class="chip__side is-t"></div>
+                      <div class="chip__side is-b"></div>
+                      <div class="chip__top"><i></i><b>FY-MCU</b><s>BATCH 2026</s></div>
+                      <div class="chip-pins is-l"><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span></div>
+                      <div class="chip-pins is-r"><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span><span class="chip-pin"></span></div>
+                    </div>
+                    <div class="tech-el tech-el--cert"><span class="tech-el__cap">// CERT</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <div class="tech-el tech-el--no"><span class="tech-el__cap"><span class="k">TECH-ID</span><b class="v">{{ techNo }}</b></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
+                    <span class="coin" aria-hidden="true"><i class="coin__edge is-e1"></i><i class="coin__edge is-e2"></i><i class="coin__edge is-e3"></i><i class="coin__edge is-e4"></i><i class="coin__top"></i><i class="coin__tab"></i></span>
+                    <span class="silk is-coin">CR2032</span>
+                    <span class="silk is-cmos">CMOS</span>
+                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
+                </div>
+
+                <!-- C 散热区 456,12,264,238 -->
+                <div class="sb is-c">
+                  <div class="sb-top">
+                    <span class="fn is-t"></span>
+                    <span class="fn is-r"></span>
+                    <span class="hole" style="left:250px;top:8px"></span>
+                    <span class="hole" style="left:250px;top:222px"></span>
+<div class="hwz-zone" aria-hidden="true">
+
+  
+  <div class="hwz-fan hwz-fan--a">
+    <span class="hwz-fan__cast"></span>
+    <span class="hwz-fan__seat"></span>
+    <span class="hwz-fan__well"></span>
+    <span class="hwz-fan__shroud"></span>
+    <span class="hwz-fan__rotor-wrap"><span class="hwz-fan__rotor"></span></span>
+    <span class="hwz-fan__hub"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--a1"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--a2"></span>
+    <span class="hwz-fan__vo"><i></i><i></i><i></i></span>
+    <span class="hwz-fan__air"><i></i><i></i><i></i></span>
+  </div>
+  <div class="hwz-fan hwz-fan--b">
+    <span class="hwz-fan__cast"></span>
+    <span class="hwz-fan__seat"></span>
+    <span class="hwz-fan__well"></span>
+    <span class="hwz-fan__shroud"></span>
+    <span class="hwz-fan__rotor-wrap"><span class="hwz-fan__rotor"></span></span>
+    <span class="hwz-fan__hub"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--b1"></span>
+    <span class="hwz-fan__screw hwz-fan__screw--b2"></span>
+    <span class="hwz-fan__vo"><i></i><i></i><i></i></span>
+    <span class="hwz-fan__air"><i></i><i></i><i></i></span>
+  </div>
+
+  
+  <div class="hwz-vapor">
+    <span class="hwz-vapor__cast"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--t"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--b"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--l"></span>
+    <span class="hwz-vapor__w hwz-vapor__w--r"></span>
+    <span class="hwz-vapor__plate"></span>
+    <span class="hwz-vapor__pipe hwz-vapor__pipe--a"></span>
+    <span class="hwz-vapor__pipe hwz-vapor__pipe--b"></span>
+    <b class="hwz-vapor__mark">VAPOR CHAMBER</b>
+  </div>
+
+  
+  <div class="hwz-grille">
+    <span class="hwz-grille__cast"></span>
+    <span class="hwz-grille__w hwz-grille__w--t"></span>
+    <span class="hwz-grille__w hwz-grille__w--b"></span>
+    <span class="hwz-grille__w hwz-grille__w--l"></span>
+    <span class="hwz-grille__w hwz-grille__w--r"></span>
+    <span class="hwz-grille__body"></span>
+    <span class="hwz-grille__slats"></span>
+    <span class="hwz-grille__air"><i></i><i></i><i></i></span>
+  </div>
+
+  
+  <span class="hwz-stud hwz-stud--tl"><i></i></span>
+  <span class="hwz-stud hwz-stud--tr"><i></i></span>
+  <span class="hwz-stud hwz-stud--bl"><i></i></span>
+  <span class="hwz-stud hwz-stud--br"><i></i></span>
+
+</div>
+                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
+                </div>
+
+                <!-- D 存储区 232,250,488,155 -->
+                <div class="sb is-d">
+                  <div class="sb-top">
+                    <span class="fn is-r"></span>
+                    <span class="fn is-b"></span>
+                    <span class="hole" style="left:466px;top:140px"></span>
+<div class="stz-d" aria-hidden="true">
+
+  
+  <div class="stz-rslot"></div>
+  <div class="stz-ram">
+    <span class="stz-ram__wall stz-ram__wall--b"></span>
+    <span class="stz-ram__wall stz-ram__wall--l"></span>
+    <span class="stz-ram__wall stz-ram__wall--r"></span>
+    <span class="stz-ram__wall stz-ram__wall--f"></span>
+    <span class="stz-ram__top">
+      <span class="stz-chip stz-ram__chip stz-ram__chip--a">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ram__chip stz-ram__chip--b">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ram__chip stz-ram__chip--c">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ram__chip stz-ram__chip--d">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-ram__fingers stz-ram__fingers--a"></span>
+      <span class="stz-ram__fingers stz-ram__fingers--b"></span>
+      <span class="stz-ram__notch"></span>
+    </span>
+  </div>
+
+  
+  <span class="stz-rslot__clip stz-rslot__clip--l"></span>
+  <span class="stz-rslot__clip stz-rslot__clip--r"></span>
+
+  
+  <div class="stz-wslot"></div>
+  <div class="stz-wifi">
+    <span class="stz-wifi__wall stz-wifi__wall--b"></span>
+    <span class="stz-wifi__wall stz-wifi__wall--l"></span>
+    <span class="stz-wifi__wall stz-wifi__wall--r"></span>
+    <span class="stz-wifi__wall stz-wifi__wall--f"></span>
+    <span class="stz-wifi__top">
+      <span class="stz-wifi__shield">
+        <b class="stz-wifi__mark">WLAN</b>
+        <span class="stz-chip stz-wifi__chip stz-wifi__chip--main">
+          <span class="stz-chip__wall stz-chip__wall--b"></span>
+          <span class="stz-chip__wall stz-chip__wall--l"></span>
+          <span class="stz-chip__wall stz-chip__wall--f"></span>
+          <span class="stz-chip__top"></span>
+        </span>
+      </span>
+      <span class="stz-wifi__xtal"></span>
+      <span class="stz-wifi__pad"></span>
+      <span class="stz-wifi__ipex stz-wifi__ipex--a"></span>
+      <span class="stz-wifi__ipex stz-wifi__ipex--b"></span>
+      <span class="stz-wifi__fingers stz-wifi__fingers--a"></span>
+      <span class="stz-wifi__fingers stz-wifi__fingers--b"></span>
+      <span class="stz-wifi__key"></span>
+      <span class="stz-wifi__screw"></span>
+    </span>
+  </div>
+  <span class="stz-trace stz-trace--a">
+    <span class="stz-trace__pad"></span>
+  </span>
+  <span class="stz-trace stz-trace--b">
+    <span class="stz-trace__pad"></span>
+  </span>
+
+  
+  <div class="stz-sslot"></div>
+  <div class="stz-ssd">
+    <span class="stz-ssd__wall stz-ssd__wall--b"></span>
+    <span class="stz-ssd__wall stz-ssd__wall--l"></span>
+    <span class="stz-ssd__wall stz-ssd__wall--r"></span>
+    <span class="stz-ssd__wall stz-ssd__wall--f"></span>
+    <span class="stz-ssd__top">
+      <span class="stz-ssd__fingers stz-ssd__fingers--a"></span>
+      <span class="stz-ssd__fingers stz-ssd__fingers--b"></span>
+      <span class="stz-chip stz-ssd__chip stz-ssd__chip--main">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"><i></i></span>
+      </span>
+      <span class="stz-chip stz-ssd__chip stz-ssd__chip--n1">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-chip stz-ssd__chip stz-ssd__chip--n2">
+        <span class="stz-chip__wall stz-chip__wall--b"></span>
+        <span class="stz-chip__wall stz-chip__wall--l"></span>
+        <span class="stz-chip__wall stz-chip__wall--f"></span>
+        <span class="stz-chip__top"></span>
+      </span>
+      <span class="stz-ssd__hole"></span>
+      <b class="stz-ssd__mark">FY-SSD 512G</b>
+    </span>
+  </div>
+
+  
+
+  <div class="stz-caps">
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+    <i class="stz-cap"><span class="stz-cap__top"></span></i>
+  </div>
+
+  <div class="stz-hdr">
+    <span class="stz-hdr__body"></span>
+    <i></i><i></i><i></i><i></i><i></i>
+    <i></i><i></i><i></i><i></i><i></i>
+  </div>
+
+  <div class="stz-bios">
+    <span class="stz-bios__top"><b>BIOS</b></span>
+  </div>
+
+  <div class="stz-jmp">
+    <span class="stz-jmp__pin stz-jmp__pin--a"></span>
+    <span class="stz-jmp__pin stz-jmp__pin--b"></span>
+    <span class="stz-jmp__cap"></span>
+  </div>
+
+  <div class="stz-sata">
+    <span class="stz-sata__body"></span>
+    <span class="stz-sata__slot stz-sata__slot--a"></span>
+    <span class="stz-sata__slot stz-sata__slot--b"></span>
+  </div>
+
+    <div class="stz-stud stz-stud--a">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+  <div class="stz-stud stz-stud--b">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+  <div class="stz-stud stz-stud--c">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+  <div class="stz-stud stz-stud--d">
+    <span class="stz-stud__wall stz-stud__wall--b"></span>
+    <span class="stz-stud__wall stz-stud__wall--l"></span>
+    <span class="stz-stud__wall stz-stud__wall--f"></span>
+    <span class="stz-stud__top"></span>
+  </div>
+
+  
+  <span class="stz-silk stz-silk--ram">DDR5-4800</span>
+  <span class="stz-silk stz-silk--wifi">M.2_1</span>
+  <span class="stz-silk stz-silk--keym">KEY M</span>
+  <span class="stz-silk stz-silk--keye">KEY E</span>
+  <span class="stz-silk stz-silk--ssd">2280</span>
+  <span class="stz-silk stz-silk--m2">M2</span>
+  <span class="stz-silk stz-silk--jfp">JFP1</span>
+  <span class="stz-silk stz-silk--bios">ROM</span>
+  <span class="stz-silk stz-silk--sata">SATA</span>
+  <span class="stz-silk stz-silk--cap">16V 100µF</span>
+</div>
+                  </div>
+                  <span class="sb-w is-t"></span>
+                  <span class="sb-w is-b"></span>
+                  <span class="sb-w is-l"></span>
+                  <span class="sb-w is-r"></span>
+                  <div class="sb-bot"></div>
+                </div>
+<div class="flowz flowz--a" aria-hidden="true">
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--a"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--a-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--a-bus"></span>
+  <span class="flowz-via flowz-via--a1"></span>
+  <span class="flowz-via flowz-via--a2"></span>
+  <span class="flowz-via flowz-via--a3"></span>
+  <span class="flowz-electron flowz-electron--a1"></span>
+  <span class="flowz-electron flowz-electron--a2"></span>
+  <span class="flowz-edge"></span>
+  <span class="flowz-lamp flowz-lamp--a"></span>
+</div>
+
+
+<div class="flowz flowz--b" aria-hidden="true">
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--b"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--b-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--b-bus"></span>
+  <span class="flowz-via flowz-via--b1"></span>
+  <span class="flowz-via flowz-via--b2"></span>
+  <span class="flowz-electron flowz-electron--b1"></span>
+  <span class="flowz-electron flowz-electron--b2"></span>
+  <span class="flowz-edge"></span>
+  <span class="flowz-lamp flowz-lamp--b"></span>
+</div>
+
+
+<div class="flowz flowz--c" aria-hidden="true">
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--c"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--c-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--c-bus"></span>
+  <span class="flowz-via flowz-via--c1"></span>
+  <span class="flowz-via flowz-via--c2"></span>
+  <span class="flowz-electron flowz-electron--c1"></span>
+  <span class="flowz-electron flowz-electron--c2"></span>
+  <span class="flowz-edge"></span>
+  <span class="flowz-lamp flowz-lamp--c"></span>
+</div>
+
+
+<div class="flowz flowz--d" aria-hidden="true">
+  <div class="flowz-sweep"><i class="flowz-sweep__band flowz-sweep__band--d"></i></div>
+  <span class="flowz-net flowz-net--v flowz-net--d-br"></span>
+  <span class="flowz-net flowz-net--h flowz-net--d-bus"></span>
+  <span class="flowz-via flowz-via--d1"></span>
+  <span class="flowz-via flowz-via--d2"></span>
+  <span class="flowz-electron flowz-electron--d1"></span>
+  <span class="flowz-electron flowz-electron--d2"></span>
+  <span class="flowz-edge"></span>
+  <span class="flowz-lamp flowz-lamp--d"></span>
+</div>
+              </header>
+                </div>
+              </div>
+            </div>
+
+            </div>
+          </div>
           <div class="form-actions"><button class="button" type="button" @click="openScanner">扫二维码领取工单</button></div>
+          <p class="tech-scope-line">
+            <span class="muted">{{ scopeHint }}</span>
+            <button class="button" type="button" @click="toggleScope">{{ scopeAll ? '只看本场活动' : '看往期工单' }}</button>
+          </p>
           <section class="tech-section">
-            <div class="section-head"><h2>当前维修单</h2><span class="muted">{{ activeOrders.length }} 单</span></div>
+            <div class="section-head"><h2>{{ scopeAll ? '工单记录（往期）' : '当前维修单' }}</h2><span class="muted">{{ listOrders.length }} 单</span></div>
             <div class="order-list">
-              <button class="order-item tech-order-card" v-for="order in activeOrders" :key="order.id" type="button" @click="openOrder(order)">
+              <button class="order-item tech-order-card" v-for="order in listOrders" :key="order.id" type="button" @click="openOrder(order)">
                 <span class="order-heading"><strong>{{ order.order_no }}</strong><span class="status-pill">{{ statusLabel(order.status) }}</span></span>
                 <span>{{ order.activity_name || '' }}</span>
                 <span>{{ deviceLine(order) }}</span>
@@ -2253,9 +3847,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                 <span>服务：{{ serviceTypes(order.service_types).join('、') || '未指定' }}</span>
                 <span>{{ order.problem_description || '' }}</span>
                 <span class="muted">开工前留证 {{ evidenceCount(order, 'pre_repair') }} · 完成留证 {{ evidenceCount(order, 'post_repair') }}</span>
-                <span class="tech-card-action">{{ order.status === 'assigned' ? '查看并开始' : '继续维修' }}</span>
+                <span class="tech-card-action">{{ scopeAll ? '查看记录' : (order.status === 'assigned' ? '查看并开始' : '继续维修') }}</span>
               </button>
-              <div v-if="!activeOrders.length" class="empty">暂无当前维修单</div>
+              <div v-if="!listOrders.length" class="empty">{{ emptyHint }}</div>
             </div>
           </section>
           <section class="tech-section">
@@ -2272,7 +3866,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <div v-if="!pool.length" class="empty">本活动暂无待接单</div>
             </div>
           </section>
-          <details class="tech-history">
+          <details class="tech-history" v-if="!scopeAll">
             <summary>历史记录 <span>{{ historyOrders.length }} 单</span></summary>
             <div class="order-list">
               <article class="order-item" v-for="order in historyOrders" :key="order.id">
@@ -2280,7 +3874,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                 <span>{{ statusLabel(order.status) }} · {{ order.activity_name || '' }}</span>
                 <p>{{ deviceLine(order) }}</p><p>{{ techOwnerLine(order) }}</p><p>{{ order.problem_description || '' }}</p>
               </article>
-              <div v-if="!historyOrders.length" class="empty">暂无历史记录</div>
+              <div v-if="!historyOrders.length" class="empty">{{ scopeAll ? '没有往期工单记录' : '本场活动暂无已完成工单' }}</div>
             </div>
           </details>
         </section>
@@ -2835,7 +4429,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     },
     template: `
       <main class="admin-shell">
-        <header class="topbar"><a href="#/workbench">飞扬大修</a><span>管理后台</span></header>
+        <header class="topbar"><a href="#/hub">← 主页面</a><span>管理后台</span><role-switcher></role-switcher></header>
         <div class="admin-layout">
           <aside class="admin-nav">
             <a class="admin-tab" :class="{active: tab === 'orders'}" :href="adminHref('orders')">活动与订单</a>
@@ -2873,7 +4467,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     </label>
                     <label class="admin-search-field keyword-field">
                       <span>关键词</span>
-                      <input v-model="q" type="search" placeholder="姓名、手机号、QQ、学号、宿舍、设备、故障、技术员">
+                      <input v-model="q" type="search" placeholder="4 位单号 / 手机号（管理员可输姓名或号段）">
                     </label>
                     <label class="admin-search-field status-field">
                       <span>状态</span>
@@ -3086,17 +4680,248 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     `
   };
 
+  // 机主服务中心（2026-12-15）：网页端不再接单，只做查进度与取机签字两件事。
+  // 报修必须走小程序，公网无法凭网页凭空建单。
+  // 注意：这条约束只写在注释里，不对机主展示——页面上出现的每一句都要对机主有操作价值。
+  const OwnerCenterPage = {
+    props: { owner: { type: Object, default: null } },
+    template: `
+      <main class="shell compact">
+        <Topbar label="机主服务" home="#/"></Topbar>
+        <section class="card owner-center">
+          <p class="eyebrow">// OWNER · 机主服务</p>
+          <h1>机主服务</h1>
+          <p class="muted">报修工单只收「云上飞扬」小程序提交，网页版不接单、不收照片。这里只办两件事：查进度、取机签字。</p>
+          <p class="muted" v-if="owner && owner.display_name">当前登录：{{ owner.display_name }}（飞扬账号）</p>
+          <div class="owner-grid">
+            <a class="owner-tile" href="#/query">
+              <span class="owner-tile-no">01</span>
+              <strong>查工单进度</strong>
+              <span>工单编号 + 手机号</span>
+            </a>
+            <a class="owner-tile" href="#/pickup">
+              <span class="owner-tile-no">02</span>
+              <strong>取机签字</strong>
+              <span>凭 5 号位给的 4 位口令</span>
+            </a>
+            <div class="owner-tile owner-tile-static">
+              <span class="owner-tile-no">03</span>
+              <strong>扫码报修</strong>
+              <span>微信扫下方小程序码</span>
+            </div>
+          </div>
+          <div class="owner-qr-block">
+            <img class="owner-qr-img" src="assets/miniprogram-code.jpg" alt="云上飞扬小程序码">
+            <div class="owner-qr-text">
+              <strong>「云上飞扬」小程序</strong>
+              <p>到现场 1/4 号位登记，扫码进小程序填设备与故障信息。维修完成后会收到通知，凭工单编号回这里查进度，再到 5 号位当面取机、自己在手机上签字。</p>
+            </div>
+          </div>
+        </section>
+      </main>
+    `
+  };
+
+  // 机主本人签字取机（2026-12-15）：口令 + 工单号 + 手机号三要素换一次性票据，
+  // 签字在自己设备上完成，5 号位只发口令和复核，不再代画。
+  const PickupSignPage = {
+    data() {
+      return {
+        step: 1,
+        orderNo: '',
+        phone: '',
+        passcode: '',
+        info: null,
+        ticket: '',
+        busy: false,
+        hasInk: false,
+        result: null
+      };
+    },
+    methods: {
+      async lookup(event) {
+        const button = event.submitter || event.currentTarget.querySelector('[type="submit"]');
+        const payload = formToPayload(event.currentTarget);
+        const data = await runWithButton(button, () => api('pickup.lookup', payload), '核验口令...');
+        if (!data.success) {
+          showGlobalMessage(data);
+          return;
+        }
+        this.orderNo = String(payload.order_no || '').trim();
+        this.phone = String(payload.phone || '').trim();
+        this.passcode = String(payload.passcode || '').trim();
+        this.ticket = String(data.data?.ticket || '');
+        this.info = data.data || null;
+        this.step = 2;
+        showGlobalMessage({ success: true, message: '口令有效，请在下方签名' });
+        this.$nextTick(() => this.initPad());
+      },
+      initPad() {
+        const canvas = this.$refs.pad;
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, rect.width, rect.height);
+        ctx.strokeStyle = '#191713';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        this._ctx = ctx;
+        this._drawing = false;
+        this.hasInk = false;
+      },
+      pointOf(event) {
+        const canvas = this.$refs.pad;
+        const rect = canvas.getBoundingClientRect();
+        const src = event.touches && event.touches[0] ? event.touches[0] : event;
+        return { x: src.clientX - rect.left, y: src.clientY - rect.top };
+      },
+      padStart(event) {
+        if (!this._ctx) this.initPad();
+        const p = this.pointOf(event);
+        this._ctx.beginPath();
+        this._ctx.moveTo(p.x, p.y);
+        this._drawing = true;
+      },
+      padMove(event) {
+        if (!this._drawing || !this._ctx) return;
+        if (event.cancelable) event.preventDefault();
+        const p = this.pointOf(event);
+        this._ctx.lineTo(p.x, p.y);
+        this._ctx.stroke();
+        this.hasInk = true;
+      },
+      padEnd() {
+        this._drawing = false;
+      },
+      clearPad() {
+        this.initPad();
+        showGlobalMessage({ success: true, message: '已清空签名' });
+      },
+      async submitSign() {
+        if (!this.hasInk) {
+          showGlobalMessage({ success: false, message: '请先手写签名' });
+          return;
+        }
+        if (this.busy) return;
+        this.busy = true;
+        try {
+          const data = await api('pickup.sign', {
+            ticket: this.ticket,
+            customer_signature: this.$refs.pad.toDataURL('image/jpeg', 0.75)
+          });
+          showGlobalMessage(data);
+          if (!data.success) return;
+          this.result = data.data || null;
+          this.step = 3;
+        } catch (err) {
+          showGlobalMessage({ success: false, message: err && err.message ? err.message : '提交失败' });
+        } finally {
+          this.busy = false;
+        }
+      },
+      restart() {
+        this.step = 1;
+        this.info = null;
+        this.ticket = '';
+        this.result = null;
+        this.hasInk = false;
+      }
+    },
+    template: `
+      <main class="shell compact">
+        <Topbar label="取机签字" home="#/owner"></Topbar>
+        <section class="card owner-card" v-if="step === 1">
+          <p class="eyebrow">// STEP 01 · 核验身份</p>
+          <h1>取机签字</h1>
+          <p class="muted">请向 5 号位索取 4 位取机口令，连同工单编号、开单手机号一起填。口令 30 分钟内有效，签字一次后作废。</p>
+          <form class="form" @submit.prevent="lookup">
+            <label>工单编号<input name="order_no" inputmode="numeric" maxlength="6" placeholder="例如 1071" required></label>
+            <label>开单时留的手机号<input name="phone" type="tel" inputmode="numeric" maxlength="11" pattern="1\\d{10}" placeholder="11 位手机号" required></label>
+            <label>4 位取机口令<input name="passcode" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="one-time-code" placeholder="例如 0123" required></label>
+            <div class="form-actions">
+              <a class="button" href="#/query">先查进度</a>
+              <button class="button primary" type="submit">核验口令</button>
+            </div>
+          </form>
+        </section>
+        <section class="card owner-card" v-else-if="step === 2 && info">
+          <p class="eyebrow">// STEP 02 · 核对并签字</p>
+          <div class="section-head">
+            <h1>工单 {{ info.order.order_no }}</h1>
+            <span class="muted">口令有效期至 {{ info.expires_at }}</span>
+          </div>
+          <dl class="pickup-facts">
+            <dt>机主</dt><dd>{{ info.order.customer_name || '—' }}</dd>
+            <dt>设备</dt><dd>{{ [info.order.device_type, info.order.device_model].filter(Boolean).join(' / ') || '—' }}</dd>
+            <dt>故障描述</dt><dd>{{ info.order.problem_description || '—' }}</dd>
+            <dt>当前状态</dt><dd>{{ statusLabel(info.order.status) }}</dd>
+          </dl>
+          <section class="pickup-evidence">
+            <h2>留证覆盖情况</h2>
+            <p class="muted">外壳有新增损伤才需要 5 号位补拍；下面已拍过的环节不重复拍。</p>
+            <ul class="evidence-coverage">
+              <li v-for="row in info.evidence" :key="row.node" :class="{ 'is-missing': !row.count }">
+                <span>{{ row.label }}</span>
+                <strong>{{ row.count ? row.count + ' 张' : '未拍' }}</strong>
+              </li>
+            </ul>
+          </section>
+          <section class="pickup-sign">
+            <h2>机主签字</h2>
+            <p class="muted">请在下方框内手写签名，签完点提交。签字表示已当面取回设备，并确认设备外观与功能状态。</p>
+            <canvas
+              ref="pad"
+              class="sign-pad"
+              @pointerdown.prevent="padStart"
+              @pointermove="padMove"
+              @pointerup="padEnd"
+              @pointerleave="padEnd"
+              @touchstart.prevent="padStart"
+              @touchmove="padMove"
+              @touchend="padEnd"></canvas>
+            <div class="form-actions">
+              <button class="button" type="button" @click="clearPad">清空</button>
+              <button class="button primary" type="button" :disabled="busy" @click="submitSign">{{ busy ? '提交中...' : '提交签字' }}</button>
+            </div>
+          </section>
+        </section>
+        <section class="card owner-card" v-else-if="step === 3">
+          <p class="eyebrow">// DONE · 已提交</p>
+          <h1>签字已提交</h1>
+          <p>工单 {{ result?.order_no || info?.order?.order_no }} 已记录取机签字，等待 5 号位复核。设备可以带走了。</p>
+          <p class="muted">复核结论会记进这单的取机记录；如有争议，5 号位会联系开单手机号。</p>
+          <div class="form-actions">
+            <a class="button" href="#/query">查这单进度</a>
+            <button class="button" type="button" @click="restart">办理另一单</button>
+          </div>
+        </section>
+      </main>
+    `
+  };
+
+
   const components = {
     home: HomePage,
     query: CustomerQueryPage,
+    owner: OwnerCenterPage,
+    pickup: PickupSignPage,
     login: StaffLoginPage,
     adminLogin: AdminLoginPage,
+    duty: DutyPage,
     workbench: WorkbenchPage,
     intake: IntakePage,
     dispatch: DispatchPage,
     service: ServicePage,
     tech: TechPage,
+    cloudLogin: CloudLoginPage,
     wechatOpen: WechatOpenPage,
+    hub: HubPage,
     admin: AdminPage
   };
 
@@ -3105,7 +4930,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     data() {
       return {
         route: routeFromHash(),
-        auth: { staff: null, technician: null, wechat: null },
+        auth: { staff: null, technician: null, wechat: null, owner: null },
         authLoaded: false
       };
     },
@@ -3121,8 +4946,18 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           return {
             staff,
             roleLabel: roleLabelFor(staff),
-            canUseOnsite: ['admin', 'duty'].includes(staff?.role || ''),
+            canUseOnsite: ['admin', 'staff', 'duty'].includes(staff?.role || ''),
             stations: stationsFor(staff)
+          };
+        }
+        if (this.route.page === 'duty') {
+          return { staff, next: this.route.params.next || '' };
+        }
+        if (this.route.page === 'hub') {
+          return {
+            staff,
+            roleLabel: roleLabelFor(staff),
+            technician: this.auth.technician
           };
         }
         if (this.route.page === 'tech') {
@@ -3131,7 +4966,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             wechat: this.auth.wechat,
             error: this.route.params.error || '',
             claim,
-            techNext: wechatStartHref(claim ? { claim } : {})
+            techNext: wechatStartHref(claim ? { claim } : {}),
+            adminView: this.auth.staff?.role === 'admin'
           };
         }
         if (this.route.page === 'admin') {
@@ -3142,6 +4978,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             entry: this.route.params.entry || wechatStartHref(claim ? { claim } : {}),
             next: this.route.params.next || techNext(claim ? { claim } : {})
           };
+        }
+        if (OWNER_PAGES.includes(this.route.page)) {
+          return { staff, owner: this.auth.owner };
         }
         return { staff };
       }
@@ -3155,17 +4994,36 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           this.auth = {
             staff: data.data?.staff || null,
             technician: data.data?.technician || null,
-            wechat: data.data?.wechat || null
+            wechat: data.data?.wechat || null,
+            owner: data.data?.owner || null
           };
         } else {
           if (!silent) {
-            this.auth = { staff: null, technician: null, wechat: null };
+            this.auth = { staff: null, technician: null, wechat: null, owner: null };
             showGlobalMessage(data);
           }
         }
         this.authLoaded = true;
         if (guard) this.guardRoute();
+        this.restoreOwnerNext();
         return this.auth;
+      },
+      // 登录是整页跳 IdP 再回来：回来时把当初想去的机主页补上
+      restoreOwnerNext() {
+        let next = '';
+        try {
+          next = sessionStorage.getItem('fy-after-login') || sessionStorage.getItem('fy-owner-next') || '';
+          sessionStorage.removeItem('fy-after-login');
+          sessionStorage.removeItem('fy-owner-next');
+        } catch (err) {}
+        if (!next || !ownerAuthed(this.auth)) return;
+        const target = next.startsWith('#') ? next.slice(1) : next;
+        if (!target) return;
+        // 只补跳机主三页；员工页登录后各自 landingFor 有岗位落点，不能在这里抢
+        if (!OWNER_PAGES.includes(target.split('?')[0].replace(/^\//, ''))) return;
+        const current = (window.location.hash || '').replace(/^#/, '');
+        if (target === current) return;
+        go(target, true);
       },
       syncRoute() {
         this.route = routeFromHash();
@@ -3173,22 +5031,65 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       guardRoute() {
         if (!this.authLoaded) return;
+        // 总闸（2026-12-15）：没有登录态一律回 #/cloud-login，白名单只有登录页自己。
+        const PUBLIC_PAGES = ['cloudLogin'];
+        if (!PUBLIC_PAGES.includes(this.route.page) && !ownerAuthed(this.auth)) {
+          // 记下机主原本想去哪一页，登录回来补跳；员工岗位页不记，免得登录后跳错地方
+          if (OWNER_PAGES.includes(this.route.page)) {
+            try { sessionStorage.setItem('fy-after-login', window.location.hash || ''); } catch (err) {}
+          }
+          go('/cloud-login', true);
+          return;
+        }
+        // 首页按身份无条件分发；匿名已被上面的总闸送到登录页。
+        if (this.route.page === 'home') {
+          go(landingFor(this.auth), true);
+          return;
+        }
         // 旧「请在微信内打开」页已废弃：微信内、微信外一律落到技术员登录表单
         if (this.route.page === 'wechatOpen') {
           go('/tech', true);
           return;
         }
-        const staffPages = ['workbench', 'intake', 'dispatch', 'service'];
+        // 值班确认页：admin 与已带 duty_gate 的会话不重复问，直接回工作台；其余放行停留。
+        if (this.route.page === 'duty') {
+          const dutyStaff = this.auth.staff;
+          if (!dutyStaff) {
+            go('/cloud-login', true);
+            return;
+          }
+          if ((dutyStaff.role || '') === 'admin' || dutyStaff.duty_gate) {
+            go(this.route.params.next || '/workbench', true);
+          }
+          return;
+        }
+        const staffPages = ['hub', 'workbench', 'intake', 'dispatch', 'service'];
         if (staffPages.includes(this.route.page) && !this.auth.staff) {
-          go('/login', true);
+          go('/cloud-login', true);
+          return;
+        }
+        // 干事会话已存在但本场值班码未补：只挡干事岗位页（工作台与三个工位），
+        // 机主页 / 技术员页 / 登录页不受影响——值班码只回答「今天在不在这个工位」，
+        // 不拿来限制双身份账号走技术员那条线。
+        if (staffPages.includes(this.route.page)
+          && this.auth.staff
+          && (this.auth.staff.role || '') !== 'admin'
+          && !this.auth.staff.duty_gate) {
+          const currentPath = (window.location.hash || '').replace(/^#/, '');
+          go('/duty?next=' + encodeURIComponent(currentPath), true);
+          return;
+        }
+        // 主页面只给 admin；其他身份进来直接送回自己的页面
+        if (this.route.page === 'hub' && (this.auth.staff?.role || '') !== 'admin') {
+          go(landingFor(this.auth), true);
           return;
         }
         if (this.route.page === 'admin' && !this.auth.staff) {
-          go('/admin-login', true);
+          go('/cloud-login', true);
           return;
         }
         if (this.route.page === 'admin' && this.auth.staff?.role !== 'admin') {
-          go('/workbench', true);
+          go(landingFor(this.auth), true);
           return;
         }
         if (this.route.page === 'admin' && this.route.slug === 'admin') {
@@ -3197,20 +5098,37 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         const role = this.auth.staff?.role || '';
         const routeRoles = {
-          intake: ['admin', 'duty', 'intake'],
-          dispatch: ['admin', 'duty', 'dispatcher'],
-          service: ['admin', 'duty', 'service']
+          workbench: ['admin', 'staff', 'duty'],
+          intake: ['admin', 'staff', 'duty'],
+          dispatch: ['admin', 'staff', 'duty'],
+          service: ['admin', 'staff', 'duty']
         };
         if (routeRoles[this.route.page] && !routeRoles[this.route.page].includes(role)) {
-          go('/workbench', true);
+          go(landingFor(this.auth), true);
           return;
         }
-        // 技术员未登录时停留在 #/tech 显示统一口令登录表单，不再强制跳公众号授权
+        // 技术员未登录：若会话内还留有扫码令牌，先放行挂载技术员页，由页内 autoLoginOnce() 再试一次，
+        // 避免守卫先踢登录页、页内又想拉回 /tech 的互踢；没有令牌才统一落到强制登录页。
+        // 匿名已被上面的总闸拦住；admin 无技术员会话仍走「当前账号不是技术员」卡片，不在此跳。
+        if (this.route.page === 'tech' && !this.auth.technician && this.auth.staff?.role !== 'admin') {
+          if (!readMainToken()) go('/cloud-login', true);
+          return;
+        }
       }
     },
     mounted() {
       window.FDX_REFRESH_AUTH = (options) => this.loadAuth(options);
       window.FDX_GET_AUTH = () => this.auth;
+      window.FDX_DUTY_NEEDED = () => {
+        // 补码页与登录页各自处理取码，不在这里抢跳（登录页 SSO 的 428 由它自己的 duty 中间页接）
+        if (this.route.page === 'duty' || this.route.page === 'cloudLogin') return;
+        if (!this.auth.staff) {
+          go('/cloud-login', true);
+          return;
+        }
+        const currentPath = (window.location.hash || '').replace(/^#/, '');
+        go('/duty?next=' + encodeURIComponent(currentPath), true);
+      };
       window.addEventListener('hashchange', this.syncRoute);
       if (!window.location.hash) {
         go('/', true);
@@ -3221,6 +5139,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       window.removeEventListener('hashchange', this.syncRoute);
       delete window.FDX_REFRESH_AUTH;
       delete window.FDX_GET_AUTH;
+      delete window.FDX_DUTY_NEEDED;
     },
     template: `
       <div>
@@ -3228,5 +5147,5 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         <component v-if="pageComponent" :is="pageComponent" v-bind="pageProps" :key="route.slug + ':' + route.queryString"></component>
       </div>
     `
-  }).component('Topbar', Topbar).component('CurrentOrdersPanel', CurrentOrdersPanel).mount('#vueApp');
+  }).component('TechEl', TechEl).component('Topbar', Topbar).component('RoleSwitcher', RoleSwitcher).component('CurrentOrdersPanel', CurrentOrdersPanel).mount('#vueApp');
 })();
