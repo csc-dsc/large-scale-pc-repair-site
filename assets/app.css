@@ -2723,59 +2723,47 @@ button.admin-row-main.is-pressing {
   }
 }
 
-/* ── 2026-12-16 技术员工牌 v5：矩形 PCB 实体板
-   形态：矩形环氧基板，圆角 6px；仅底边中段开一道 60×14 的接口缺口（金手指键位），
-        四角螺丝孔、丝印框线、走线、焊盘、金手指全部平贴板面，挂在 skin 层里。
-   壳体：厚 --plate-d 15px，正面 translateZ(+7.5)、背面 translateZ(-7.5)+rotateY(180)，
-        左右/顶/底四块侧面拼封边，相邻面留 0.5px 重叠并用 inset 阴影咬边，任何角度不露缝。
-   实体件：CPU 芯片六面盒（厚 13px，顶面刻字，左暗右亮）+ 两侧各 5 根实体针脚
-        （共 10 根，针脚宽 7px、高 12px、translateZ 6px，正面+左右侧三面）；容器为 .tech-face 直接子级，
-        不进 skin（skin 的 mask 会把 3D 子树压平）。
-   元件层深（perspective 1400px，放大倍率 = 1400/(1400-z)）：有意只做 4 档、不按 8 档 20px 落地——
-        顶档一旦超过约 90px，30-60° 侧视的投影位移会把元件甩出板面轮廓外（FY/场次曾飞出板外），故压到 82px 封顶。
-        左列：底档 CERT 16px → 次档 校区 38px → 中档 职衔/俱乐部 60px → 顶档 姓名 82px。
-        右列：场次与姓名同层 82px（同排整体前移，30-60° 侧视不再高低穿插互盖），编号 14px、FY 30px 贴板右缘；
-        场次高 Z 后靠绝对定位 right:150px 内收抵消 60° 投影外漂，这是为「元件不甩出板面轮廓」做的取舍，而非按字面值均分档位。
-        底板随元件一起悬空（伪元素局部 translateZ -10px，合成后距板面 z-10px），文字只比自己的底板高 10px，侧视不被撕开。
-   动效：浮动 6.5s + 陀螺仪（左右 ±14deg、俯仰 ±26deg、反向位移 ±10px、rAF + lerp .12）
-        + 位移直驱拖拽（0.45deg/px，不限圈数）；松手取最后 100ms 手势速度当初始角速度，
-        封顶 6deg/帧，衰减 0.7（慢拖）↔ 0.96（快甩）线性插值，停稳后吸附到最近 180° 整数倍。
-        动画只碰 transform / opacity；will-change 由 JS 只在拖拽期间加、松手移除。
-   色值取自 PWN-攻击海报：底 #05060a、青 #00f0ff、品红 #ff2e97、紫 #b026ff、琥珀 #ffb800、荧光绿 #39ff14。 */
-/* 烫金四段仍留给「技副入口卡 .entry-card-tech」用（hub 那张入口卡不跟着改），
-   工牌本体已不再用金色。 */
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-16 技术员工牌 v7：16:9 宽板 · 四块子板拼装 · 立式字块
+   —— 设计尺寸固定 720×405 px，外层统一缩放（--plate-k），手机端等比缩小不重排
+   —— 外形 = 4 个矩形子板的并集：右上 12px 直线台阶 + 左下 13px 直线台阶，
+      没有斜切、没有削角，只有 3px 导角；所有侧面由子板自身的 4 片侧壁闭合
+   —— 每块子板是完整六面体（顶面 / 四壁 / 底面），任意角度都不露空腔
+   —— 分区：A 身份区(0,0,232,392) B 逻辑区(232,0,224,250)
+            C 散热区(456,12,264,238) D 存储区(232,250,488,155)
+   —— 坐标一律板内/区内 px，不用 %、不用 vw，保证 px 级对位
+   ══════════════════════════════════════════════════════════════════════════ */
 :root {
-  --tech-gold: #f5b301;
-  --tech-gold-light: #f7e6b0;
-  --tech-gold-deep: #b0781c;
-  --tech-foil: linear-gradient(135deg, #f7e6b0 0%, #f5b301 42%, #b0781c 72%, #f7e6b0 100%);
+  --kai: 'STKaiti', 'KaiTi', '楷体', 'Kaiti SC', 'Songti SC', 'SimSun', serif;
+  --xing: 'STXingkai', '华文行楷', 'Xingkai SC', 'STXingkai-SC', 'STKaiti', 'KaiTi', '楷体', serif;
+  --plate-t: 12px;          /* 板厚 */
+  --bw: 720px;              /* 板宽（设计尺寸） */
+  --bh: 405px;              /* 板高（设计尺寸） */
   --pcb-copper: #d6a359;
+  --pcb-cyan: #00f0ff;
+  --pcb-line: rgba(0, 240, 255, .10);
 }
 
-.tech-board { padding-top: 22px; }
-
+/* ── 舞台：固定设计尺寸 + 统一缩放 ───────────────────────────────────── */
 .tech-plate-stage {
   position: relative;
-  width: min(100%, 440px);
-  margin: 2px auto 12px;
-  padding: 22px 20px;
-  perspective: 1400px;
-  perspective-origin: 50% 46%;
+  width: 100%;
+  max-width: 752px;
+  margin: 2px auto 14px;
+  padding: 12px 10px 16px;
+  perspective: 1500px;
+  perspective-origin: 50% 44%;
 }
-
-/* 舞台光晕：让实体板从背景里浮出来，靠渐变本身，不用 filter（filter 会压平 preserve-3d） */
 .tech-plate-stage::before {
   content: '';
   position: absolute;
-  inset: -8% -5%;
+  inset: -6% -4%;
   z-index: 0;
   background:
-    radial-gradient(ellipse 58% 48% at 50% 54%, rgba(0, 240, 255, .18), rgba(57, 255, 20, .07) 48%, transparent 72%),
-    radial-gradient(ellipse 40% 30% at 82% 16%, rgba(255, 46, 151, .10), transparent 70%);
+    radial-gradient(ellipse 56% 46% at 50% 52%, rgba(0, 240, 255, .16), rgba(57, 255, 20, .06) 48%, transparent 72%),
+    radial-gradient(ellipse 38% 26% at 84% 14%, rgba(255, 46, 151, .10), transparent 70%);
   pointer-events: none;
 }
-
-/* 舞台四角 HUD 角标：静止不跟转，给「板浮在扫描场里」一个参照系 */
 .tech-plate-tick {
   position: absolute;
   z-index: 2;
@@ -2788,7 +2776,6 @@ button.admin-row-main.is-pressing {
 .tech-plate-tick.is-bl { bottom: 0; left: 0; border-bottom: 2px solid #b026ff; border-left: 2px solid #b026ff; }
 .tech-plate-tick.is-br { bottom: 0; right: 0; border-bottom: 2px solid #ffb800; border-right: 2px solid #ffb800; }
 
-/* 浮动层单独一级：浮动走 translate3d，倾转/旋转走 plate 自己，两者不能写在同一个 transform 上 */
 .tech-plate-float {
   position: relative;
   z-index: 1;
@@ -2800,790 +2787,1571 @@ button.admin-row-main.is-pressing {
   to { transform: translate3d(0, 4px, 0); }
 }
 
+/* 缩放层：只缩放，不改变 3D 上下文；sizer 只负责撑出缩放后的高度 */
+.tech-plate-sizer {
+  position: relative;
+  height: calc(436px * var(--plate-k, 1));
+}
+.tech-plate-scale {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: var(--bw);
+  height: var(--bh);
+  margin-left: calc(var(--bw) / -2);
+  transform: scale(var(--plate-k, 1));
+  transform-origin: 50% 0;
+  transform-style: preserve-3d;
+}
+
+/* 板本体：JS 直接写 inline transform（rotateX/rotateY），CSS 不插手 */
 .tech-plate {
-  --plate-d: 15px;
-  /* 底边中段 60×14 接口缺口：SVG 单图 mask，路径 M0 0H400V344H230V330H170V344H0Z
-     挖掉中央底部 60×14 矩形；mask-size 100% 100% 随板拉伸，圆角仍由 border-radius 保留。
-     注：本构建上多层渐变 mask 的图层尺寸/定位不生效，故用单张 SVG 位图路径 */
-  --plate-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20344'%3E%3Cpath%20d%3D'M0%200H400V344H230V330H170V344H0Z'%20fill%3D'black'%2F%3E%3C%2Fsvg%3E");
   position: relative;
-  display: grid;
-  grid-template-columns: 1fr;
-  min-height: clamp(300px, 74vw, 344px);
+  width: var(--bw);
+  height: var(--bh);
   transform-style: preserve-3d;
-  transform:
-    translate3d(var(--tx, 0px), var(--ty, 0px), 0)
-    rotateX(var(--rx, 0deg))
-    rotateY(var(--ry, 0deg));
-  cursor: default;
-  user-select: none;
-  -webkit-user-select: none;
-  /* pan-y：竖直方向留给页面滚动，水平方向归旋转手势；拖拽期间再加 touch-action: none */
-  touch-action: pan-y;
-}
-.tech-plate.is-dragging {
-  cursor: grabbing;
-  touch-action: none;
+  will-change: transform;
 }
 
-/* ── 侧面：板材截面。左右两块走暗铜走线，上下两面纯色封边 ── */
-.tech-plate__wall {
+/* ── 子板引擎：每块都是完整六面体 ─────────────────────────────────────
+   --tz 顶面高度、--plate-t 板厚 → 侧壁从 --tz 一路封到 -12px
+   四壁统一写法：贴边铺一条宽 = 深 的带子，以该边为轴旋转 90°，自然下垂 */
+.sb {
   position: absolute;
-  pointer-events: none;
-  backface-visibility: visible;
-  background: #07100c;
-}
-.tech-plate__wall.is-left,
-.tech-plate__wall.is-right {
-  /* 细横条铜走线 + 断续竖线 + 4 个过孔 + 2 个贴片方块，全压在一个元素的多层背景里 */
-  background-image:
-    radial-gradient(circle 1.5px at 46% 18%, rgba(255, 200, 120, .9), rgba(255, 200, 120, 0) 70%),
-    radial-gradient(circle 1.5px at 58% 44%, rgba(255, 200, 120, .75), rgba(255, 200, 120, 0) 70%),
-    radial-gradient(circle 1.5px at 40% 70%, rgba(255, 200, 120, .6), rgba(255, 200, 120, 0) 70%),
-    radial-gradient(circle 1.5px at 62% 88%, rgba(255, 200, 120, .5), rgba(255, 200, 120, 0) 70%),
-    linear-gradient(rgba(214, 163, 89, .55), rgba(214, 163, 89, .55)),
-    linear-gradient(rgba(214, 163, 89, .38), rgba(214, 163, 89, .38)),
-    repeating-linear-gradient(0deg, rgba(214, 163, 89, .32) 0 1px, rgba(214, 163, 89, 0) 1px 9px),
-    repeating-linear-gradient(90deg, rgba(214, 163, 89, .14) 0 7px, rgba(214, 163, 89, 0) 7px 38px),
-    linear-gradient(180deg, #0d1a13 0%, #06100c 100%);
-  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat, repeat, no-repeat;
-  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 6px 4px, 5px 3px, 100% 100%, 100% 100%, 100% 100%;
-  background-position: 0 0, 0 0, 0 0, 0 0, 32% 34%, 68% 62%, 0 0, 0 0, 0 0;
-}
-.tech-plate__wall.is-left {
-  top: -0.5px;
-  bottom: -0.5px;
-  left: calc(var(--plate-d) / -2);
-  width: var(--plate-d);
-  transform: rotateY(90deg);
-  box-shadow: inset 1px 0 0 rgba(255, 205, 130, .22), inset -1px 0 0 rgba(0, 0, 0, .8);
-}
-.tech-plate__wall.is-right {
-  top: -0.5px;
-  bottom: -0.5px;
-  right: calc(var(--plate-d) / -2);
-  width: var(--plate-d);
-  transform: rotateY(-90deg);
-  box-shadow: inset 1px 0 0 rgba(255, 205, 130, .18), inset -1px 0 0 rgba(0, 0, 0, .8);
-}
-.tech-plate__wall.is-top {
-  top: calc(var(--plate-d) / -2);
-  left: -0.5px;
-  right: -0.5px;
-  height: var(--plate-d);
-  transform: rotateX(90deg);
-  background: #0a1410;
-  box-shadow: inset 0 1px 0 rgba(255, 205, 130, .14), inset 0 -1px 0 rgba(0, 0, 0, .8);
-}
-/* 底边被中央缺口切成左右两段，缺口处不封边 */
-.tech-plate__wall.is-bottom-l,
-.tech-plate__wall.is-bottom-r {
-  bottom: calc(var(--plate-d) / -2);
-  height: var(--plate-d);
-  transform: rotateX(-90deg);
-  background: #0a1410;
-  box-shadow: inset 0 1px 0 rgba(255, 205, 130, .14), inset 0 -1px 0 rgba(0, 0, 0, .8);
-}
-.tech-plate__wall.is-bottom-l { left: -0.5px; width: calc(50% - 30px); }
-.tech-plate__wall.is-bottom-r { right: -0.5px; width: calc(50% - 30px); }
-
-/* ── 正/背面 ── */
-.tech-face {
-  position: relative;
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  height: var(--h);
   transform-style: preserve-3d;
+  --dep: calc(var(--tz) + var(--plate-t));
 }
-.tech-face.is-front {
-  transform: translateZ(calc(var(--plate-d) / 2));
-}
-.tech-face.is-back {
-  position: absolute;
-  inset: 0;
-  transform: translateZ(calc(var(--plate-d) / -2)) rotateY(180deg);
-  align-items: center;
-  justify-content: center;
-}
-/* 背面朝观众时正面（含所有元件）必须彻底消失，不能出现镜像字 */
-.tech-face.is-front,
-.tech-face.is-front * { backface-visibility: hidden; }
-.tech-face.is-back,
-.tech-face.is-back * { backface-visibility: hidden; }
+.sb.is-a { --x: 0px;     --y: 0px;   --w: 232px; --h: 392px; --tz: 0px; }
+.sb.is-b { --x: 232px;   --y: 0px;   --w: 224px; --h: 250px; --tz: 2px; }
+.sb.is-c { --x: 456px;   --y: 12px;  --w: 264px; --h: 238px; --tz: 4px; }
+.sb.is-d { --x: 232px;   --y: 250px; --w: 488px; --h: 155px; --tz: 1px; }
 
-/* 板面本体：外皮单独一层，平面丝印/走线/焊盘/孔位/金手指挂在它里面；
-   实体件（芯片/针脚）挂在它外面，否则 mask 会把 preserve-3d 压平成平面 */
-.tech-face__skin {
+.sb-top {
   position: absolute;
   inset: 0;
-  z-index: 0;
-  -webkit-mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
-  mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
-  pointer-events: none;
-}
-.tech-face__rim,
-.tech-face__fill {
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  -webkit-mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
-  mask: var(--plate-mask) no-repeat 0 0 / 100% 100%;
-}
-.tech-face__rim {
-  background: linear-gradient(152deg,
-    rgba(0, 240, 255, .95) 0%,
-    rgba(0, 240, 255, .30) 18%,
-    rgba(176, 38, 255, .68) 44%,
-    rgba(255, 46, 151, .34) 66%,
-    rgba(255, 184, 0, .85) 88%,
-    rgba(0, 240, 255, .62) 100%);
-}
-.tech-face__fill {
-  inset: 2px;
+  border-radius: 3px;
+  transform: translateZ(var(--tz));
+  transform-style: preserve-3d;
   background:
-    radial-gradient(ellipse 68% 46% at 22% 6%, rgba(0, 240, 255, .12), transparent 66%),
-    radial-gradient(ellipse 62% 46% at 86% 92%, rgba(57, 255, 20, .07), transparent 70%),
-    linear-gradient(168deg, #08120e 0%, #05080a 54%, #06100d 100%);
+    radial-gradient(ellipse 90% 70% at 26% 4%, rgba(0, 240, 255, .05), transparent 70%),
+    linear-gradient(157deg, #0e2219 0%, #08130f 58%, #0b1b15 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 240, 255, .13),
+    inset 0 1px 0 rgba(255, 255, 255, .05),
+    inset 0 0 44px rgba(0, 0, 0, .55);
 }
-/* 背面：只留青色一路强调，避免正反两面互相抢 */
-.tech-face.is-back .tech-face__rim {
-  background: linear-gradient(152deg,
-    rgba(0, 240, 255, .55) 0%,
-    rgba(0, 240, 255, .12) 24%,
-    rgba(0, 240, 255, .34) 62%,
-    rgba(0, 240, 255, .60) 100%);
-}
-.tech-face.is-back .tech-face__fill {
-  background:
-    radial-gradient(ellipse 60% 44% at 50% 12%, rgba(0, 240, 255, .10), transparent 68%),
-    linear-gradient(180deg, #06100c 0%, #04080a 60%, #06100e 100%);
-}
-
-.tech-face__grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(0, 240, 255, .065) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 240, 255, .065) 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-/* 网格边缘渐隐：径向渐变叠层压暗（不用 mask-image） */
-.tech-face__grid::after {
+/* 子板接缝：一圈暗边 + 一线丝印，让「拼装」读得出来 */
+.sb-top::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 76% 66% at 50% 46%,
-    rgba(5, 8, 10, 0) 30%,
-    rgba(5, 8, 10, .86) 84%,
-    #05080a 100%);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1px rgba(4, 10, 7, .85),
+    inset 0 0 0 2px rgba(214, 163, 89, .07);
+  pointer-events: none;
 }
-
-.tech-face__scan {
+.sb-w {
+  position: absolute;
+  background: linear-gradient(180deg, #17392b 0%, #0b1d16 26%, #050d09 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 205, 130, .13);
+  backface-visibility: visible;
+}
+.sb-w.is-t,
+.sb-w.is-b {
+  left: 0;
+  right: 0;
+  height: var(--dep);
+  transform-origin: 50% 0;
+  transform: translateZ(var(--tz)) rotateX(-90deg);
+}
+.sb-w.is-t { top: 0; }
+.sb-w.is-b { top: 100%; }
+.sb-w.is-l,
+.sb-w.is-r {
+  top: 0;
+  bottom: 0;
+  width: var(--dep);
+  transform-origin: 0 50%;
+  transform: translateZ(var(--tz)) rotateY(90deg);
+  background: linear-gradient(90deg, #17392b 0%, #0b1d16 26%, #050d09 100%);
+}
+.sb-w.is-l { left: 0; }
+.sb-w.is-r { left: 100%; }
+.sb-bot {
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(0, 0, 0, .22) 4px);
+  border-radius: 3px;
+  transform: translateZ(calc(-1 * var(--plate-t))) rotateY(180deg);
+  background: linear-gradient(180deg, #060f0b, #040a07);
+  box-shadow: inset 0 0 0 1px rgba(214, 163, 89, .10);
 }
-.tech-face__scan i {
+/* 背面丝印：翻到 180° 时不至于是一块黑塑料；底面已 rotateY(180)，字不镜像 */
+.sb-bot::after {
+  content: 'FY-TECH · STAFF ONLY';
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: .18em;
+  color: rgba(232, 242, 255, .16);
+  white-space: nowrap;
+}
+.sb.is-a .sb-bot::after { content: 'FY-TECH · REV.2'; left: 14px; top: 10px; }
+.sb.is-c .sb-bot::after { content: 'THERMAL MODULE'; left: 14px; top: 10px; }
+.sb.is-d .sb-bot::after { content: 'STORAGE · EXPANSION'; left: 16px; top: 10px; }
+
+/* ── 板面 chrome：散热鳍片 / 螺柱 / 扫描带 / 贴纸 ──────────────────── */
+.fn {
+  position: absolute;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(90deg,
+    rgba(0, 240, 255, .19) 0, rgba(0, 240, 255, .19) 1px,
+    rgba(0, 0, 0, 0) 1px, rgba(0, 0, 0, 0) 11px);
+}
+.fn.is-t { left: 8px; right: 8px; top: 0; height: 6px; }
+.fn.is-b { left: 8px; right: 8px; bottom: 0; height: 6px; }
+.fn.is-l {
+  top: 10px; bottom: 10px; left: 0; width: 6px;
+  background-image: repeating-linear-gradient(0deg,
+    rgba(0, 240, 255, .19) 0, rgba(0, 240, 255, .19) 1px,
+    rgba(0, 0, 0, 0) 1px, rgba(0, 0, 0, 0) 11px);
+}
+.fn.is-r {
+  top: 10px; bottom: 10px; right: 0; width: 6px;
+  background-image: repeating-linear-gradient(0deg,
+    rgba(0, 240, 255, .19) 0, rgba(0, 240, 255, .19) 1px,
+    rgba(0, 0, 0, 0) 1px, rgba(0, 0, 0, 0) 11px);
+}
+.fn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .06);
+}
+
+.hole {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #d9b070 0 26%, #6d4c1c 30%, #050d09 62%);
+  box-shadow: 0 0 0 1px rgba(214, 163, 89, .32), 0 0 8px rgba(0, 0, 0, .7);
+  pointer-events: none;
+}
+
+/* 竖向扫描带：只走 chrome 层（z 低于字块），不碰文字，所以不会闪字 */
+.sb-scan {
   position: absolute;
   left: 0;
   right: 0;
-  top: 0;
-  display: block;
-  height: 30%;
+  height: 46px;
+  transform: translateZ(0.4px);
   background: linear-gradient(180deg,
-    rgba(0, 240, 255, 0) 0%,
-    rgba(0, 240, 255, .10) 42%,
-    rgba(0, 240, 255, .03) 72%,
-    rgba(0, 240, 255, 0) 100%);
-  animation: tech-plate-scan 7s linear infinite;
-}
-@keyframes tech-plate-scan {
-  from { transform: translate3d(0, -112%, 0); }
-  to { transform: translate3d(0, 340%, 0); }
-}
-
-/* ── 板面平面细节（全部平贴在板面上，挂在 skin 里，不参与层深） ── */
-.pcb { position: absolute; inset: 0; }
-
-/* 丝印框线：贴着板边内缩一圈，缺口由外皮 mask 裁掉 */
-.pcb__frame {
-  position: absolute;
-  inset: 10px;
-  border: 1px solid rgba(232, 242, 255, .09);
-}
-
-/* 螺丝孔：环 + 十字 */
-.pcb__hole {
-  position: absolute;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(214, 163, 89, .45);
-  background: radial-gradient(circle at 50% 50%, #02060a 0 58%, rgba(214, 163, 89, .16) 100%);
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, .55);
-}
-.pcb__hole::before,
-.pcb__hole::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  background: rgba(214, 163, 89, .42);
-}
-.pcb__hole::before { width: 9px; height: 1px; transform: translate(-50%, -50%); }
-.pcb__hole::after { width: 1px; height: 9px; transform: translate(-50%, -50%); }
-.pcb__hole.is-tl { top: 12px; left: 16px; }
-.pcb__hole.is-tr { top: 12px; right: 16px; }
-.pcb__hole.is-bl { bottom: 30px; left: 16px; }
-.pcb__hole.is-br { bottom: 30px; right: 16px; }
-
-/* 丝印小字：等宽、低对比，不抢主信息 */
-.pcb__silk {
-  position: absolute;
-  font-family: var(--mono);
-  font-size: 8px;
-  line-height: 1;
-  letter-spacing: .22em;
-  color: rgba(232, 242, 255, .40);
-  white-space: nowrap;
-}
-.pcb__silk.is-a {
-  left: 13px;
-  top: 40%;
-  writing-mode: vertical-rl;
-  letter-spacing: .3em;
-}
-
-/* 走线：从元件脚下牵到芯片/焊盘，拐一次弯，末端一个小焊盘 */
-.pcb__trace {
-  position: absolute;
-  border: 0 solid rgba(0, 240, 255, .50);
-}
-/* FY → 主控芯片：沿右缘直下 */
-.pcb__trace.is-a {
-  left: calc(100% - 74px);
-  top: 98px;
-  width: 0;
-  height: 102px;
-  border-left-width: 1px;
-}
-/* 姓名/校区 → 主控芯片：先向右，再折下 */
-.pcb__trace.is-b {
-  left: 24px;
-  top: 206px;
-  width: calc(100% - 194px);
-  height: 30px;
-  border-top-width: 1px;
-  border-right-width: 1px;
-}
-.pcb__pad {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  border: 1px solid rgba(226, 178, 92, .85);
-  background: radial-gradient(circle, rgba(0, 240, 255, .60) 0 40%, rgba(226, 178, 92, .25) 100%);
-}
-.pcb__pad.is-a { left: calc(100% - 77px); top: 196px; }
-.pcb__pad.is-b { left: 20px; top: 203px; }
-
-/* 金手指接口带：底缘一排竖条，被中央缺口从中切开 */
-.pcb__finger {
-  position: absolute;
-  left: 26px;
-  right: 26px;
-  bottom: 7px;
-  height: 17px;
-  background: repeating-linear-gradient(90deg,
-    rgba(226, 178, 92, .80) 0 2px,
-    rgba(10, 20, 16, .92) 2px 6px);
-  opacity: .85;
-}
-
-/* ── 实体件：CPU 芯片六面盒 + 两侧实体针脚；直接挂在 .tech-face 下，与 .tech-fy 同级 ── */
-.tech-chip {
-  position: absolute;
-  right: 46px;
-  top: 176px;
-  width: 124px;
-  height: 74px;
-  transform-style: preserve-3d;
-  transform: translateZ(5px);
+    rgba(0, 240, 255, 0) 0%, rgba(0, 240, 255, .10) 46%,
+    rgba(0, 240, 255, .16) 50%, rgba(0, 240, 255, .04) 56%, rgba(0, 240, 255, 0) 100%);
+  animation: sb-scan 7.4s linear infinite;
   pointer-events: none;
 }
-.tech-chip__top {
+@keyframes sb-scan {
+  0% { top: -20%; opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { top: 104%; opacity: 0; }
+}
+
+.silk {
+  position: absolute;
+  font-family: var(--mono);
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: .16em;
+  color: rgba(232, 242, 255, .26);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.trace {
+  position: absolute;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 240, 255, .22), rgba(0, 240, 255, .04));
+  height: 1px;
+}
+.trace.is-v {
+  width: 1px;
+  height: auto;
+  background: linear-gradient(180deg, rgba(0, 240, 255, .22), rgba(0, 240, 255, .04));
+}
+.pad {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 34%, #e7c489, #8a6228 62%, #3b2a10);
+  opacity: .8;
+  pointer-events: none;
+}
+
+/* 保修贴纸：中段留白的填充物，歪 2.2° 贴在板面 */
+.sticker {
+  position: absolute;
+  overflow: hidden;
+  transform: rotate(-2.2deg);
+  background: linear-gradient(168deg, rgba(232, 242, 255, .10), rgba(232, 242, 255, .03));
+  box-shadow: inset 0 0 0 1px rgba(232, 242, 255, .12), 0 1px 2px rgba(0, 0, 0, .55);
+  opacity: .9;
+  pointer-events: none;
+}
+.sticker i {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 4px;
+  height: 12px;
+  background: repeating-linear-gradient(90deg,
+    rgba(232, 242, 255, .52) 0 2px, transparent 2px 4px,
+    rgba(232, 242, 255, .32) 4px 5px, transparent 5px 9px,
+    rgba(232, 242, 255, .46) 9px 11px, transparent 11px 14px);
+}
+.sticker b,
+.sticker em {
+  position: absolute;
+  left: 7px;
+  font-family: var(--mono);
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: .1em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.sticker b { bottom: 15px; font-size: 8px; color: rgba(232, 242, 255, .50); }
+.sticker em { bottom: 5px; font-size: 6px; color: rgba(232, 242, 255, .32); }
+
+/* ── 立式字块：包边 + 四壁 + 铜脚，文字离板面 --el-z ───────────────── */
+.tech-el {
+  position: absolute;
+  display: flex;
+  transform-style: preserve-3d;
+  --el-z: 22px;
+  --el-accent: #00f0ff;
+  pointer-events: none;
+}
+.tech-el::before {
+  content: '';
+  position: absolute;
+  inset: -5px -6px -7px -6px;
+  transform: translateZ(0.3px);
+  background: radial-gradient(ellipse 62% 58% at 50% 58%, rgba(0, 0, 0, .62), rgba(0, 0, 0, 0) 74%);
+  pointer-events: none;
+}
+.tech-el__cap {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 3px 8px;
+  transform: translateZ(var(--el-z));
+  backface-visibility: hidden;
+  background:
+    linear-gradient(168deg, rgba(16, 34, 27, .98) 0%, rgba(6, 14, 12, .99) 58%, rgba(9, 20, 16, .99) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 240, 255, .22),
+    inset 0 1px 0 rgba(255, 255, 255, .10),
+    inset 0 -1px 0 rgba(0, 0, 0, .8);
+}
+.tech-el__wall {
+  position: absolute;
+  pointer-events: none;
+  backface-visibility: hidden;
+}
+.tech-el__wall.is-t,
+.tech-el__wall.is-b {
+  left: 0;
+  right: 0;
+  height: var(--el-z);
+  transform: translateZ(calc(var(--el-z) / 2)) rotateX(90deg);
+}
+.tech-el__wall.is-t {
+  top: calc(var(--el-z) / -2);
+  background: linear-gradient(180deg,
+    rgba(214, 163, 89, .78) 0, rgba(214, 163, 89, .34) 2px,
+    #0e2319 5px, #163226 56%, #204a35 88%, rgba(0, 240, 255, .30) 100%);
+}
+.tech-el__wall.is-b {
+  bottom: calc(var(--el-z) / -2);
+  transform: translateZ(calc(var(--el-z) / 2)) rotateX(-90deg);
+  background: linear-gradient(0deg,
+    rgba(214, 163, 89, .78) 0, rgba(214, 163, 89, .34) 2px,
+    #0e2319 5px, #163226 56%, #204a35 88%, rgba(0, 240, 255, .30) 100%);
+}
+.tech-el__wall.is-l,
+.tech-el__wall.is-r {
+  top: 0;
+  bottom: 0;
+  width: var(--el-z);
+  transform: translateZ(calc(var(--el-z) / 2)) rotateY(90deg);
+  background: linear-gradient(90deg,
+    rgba(214, 163, 89, .70) 0, rgba(214, 163, 89, .30) 2px,
+    #0b1c14 5px, #122a20 56%, #1b3d2c 88%, rgba(0, 240, 255, .26) 100%);
+}
+.tech-el__wall.is-l { left: calc(var(--el-z) / -2); }
+.tech-el__wall.is-r {
+  right: calc(var(--el-z) / -2);
+  /* 与 is-l 同为 rotateY(90deg)：局部 +x 转到板面下方，铜脚因此落在 90deg 起手那一端，
+     写 270deg 会把铜脚打到顶面上去 */
+  background: linear-gradient(90deg,
+    rgba(214, 163, 89, .70) 0, rgba(214, 163, 89, .30) 2px,
+    #0b1c14 5px, #122a20 56%, #1b3d2c 88%, rgba(0, 240, 255, .26) 100%);
+}
+/* 铜脚：贴着板面的焊脚，侧视能看出「块是被焊上去的」，不是飘着 */
+.tech-el__foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  pointer-events: none;
+}
+.tech-el__foot i {
+  position: absolute;
+  bottom: -2px;
+  width: 7px;
+  height: 5px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, #f0c882, #8f6224);
+  box-shadow: 0 0 4px rgba(240, 200, 130, .35);
+}
+.tech-el__foot i:nth-child(1) { left: -5px; }
+.tech-el__foot i:nth-child(2) { left: 50%; margin-left: -3.5px; }
+.tech-el__foot i:nth-child(3) { right: -5px; }
+
+/* ── A 区（身份）：232×392 ─────────────────────────────────────────── */
+.tech-el--club {
+  --el-z: 28px;
+  left: 14px;
+  top: 12px;
+  max-width: 204px;
+}
+.tech-el--club .tech-el__cap { gap: 8px; padding: 3px 8px 3px 4px; }
+.tech-logo {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 2px;
+  background: #fff;
+  padding: 3px;
+  object-fit: contain;
+  box-shadow: 0 0 0 1px rgba(0, 240, 255, .38), 0 0 12px rgba(0, 240, 255, .20);
+}
+.tech-club {
+  font-family: var(--kai);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: .10em;
+  color: #e8f2ff;
+  white-space: nowrap;
+}
+.tech-el--role {
+  --el-z: 24px;
+  left: 14px;
+  top: 62px;
+  font-family: var(--kai);
+  font-size: 11px;
+  line-height: 1.35;
+  letter-spacing: .2em;
+  color: #00f0ff;
+  white-space: nowrap;
+}
+.tech-el--role .tech-el__cap { padding: 2px 7px; }
+.tech-el--name {
+  --el-z: 34px;
+  left: 14px;
+  top: 96px;
+  max-width: 204px;
+}
+.tech-el--name .tech-el__cap {
+  padding: 3px 11px 5px;
+  font-family: var(--xing);
+  font-size: 31px;
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: .05em;
+  color: #f6fcff;
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, .26),
+    0 -1px 0 rgba(0, 0, 0, .9),
+    0 0 18px rgba(0, 240, 255, .20);
+  white-space: nowrap;
+}
+.tech-el--campus {
+  --el-z: 20px;
+  left: 14px;
+  top: 172px;
+  max-width: 190px;
+  font-family: var(--kai);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.tech-el--campus .tech-el__cap { align-items: baseline; gap: 7px; padding: 2px 7px; }
+.tech-el--campus .k { flex: none; color: #9fb4c8; letter-spacing: .14em; }
+.tech-el--campus .k::before { content: '>'; margin-right: 4px; color: #39ff14; }
+.tech-el--campus .v { color: #e8f2ff; overflow-wrap: anywhere; }
+.tech-el--act {
+  --el-z: 24px;
+  left: 14px;
+  top: 206px;
+  max-width: 196px;
+  font-family: var(--kai);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.tech-el--act .tech-el__cap { align-items: baseline; gap: 6px; padding: 2px 7px; }
+.tech-el--act .k { flex: none; color: #9fb4c8; letter-spacing: .12em; }
+.tech-el--act .v { color: #ffd479; overflow-wrap: anywhere; }
+
+/* ── B 区（逻辑）：224×250 ─────────────────────────────────────────── */
+.chip {
+  position: absolute;
+  left: 14px;
+  top: 20px;
+  width: 196px;
+  height: 82px;
+  transform-style: preserve-3d;
+  transform: translateZ(4px);
+  pointer-events: none;
+}
+.chip__top {
   position: absolute;
   inset: 0;
-  transform: translateZ(7px);
+  transform: translateZ(13px);
   border-radius: 3px;
-  backface-visibility: visible;
   background:
-    radial-gradient(ellipse 70% 60% at 26% 10%, rgba(0, 240, 255, .10), transparent 72%),
+    radial-gradient(ellipse 70% 60% at 24% 8%, rgba(0, 240, 255, .10), transparent 72%),
     linear-gradient(158deg, #123027 0%, #0a1a16 62%, #071310 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(0, 240, 255, .26),
-    inset 0 1px 0 rgba(0, 240, 255, .16),
-    0 0 18px rgba(0, 240, 255, .07);
+    inset 0 0 0 1px rgba(0, 240, 255, .24),
+    inset 0 1px 0 rgba(0, 240, 255, .14),
+    0 0 18px rgba(0, 240, 255, .06);
 }
-/* 1 脚标记 */
-.tech-chip__top i {
+.chip__top i {
   position: absolute;
-  top: 4px;
-  left: 4px;
+  top: 5px;
+  left: 5px;
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: rgba(0, 240, 255, .85);
   box-shadow: 0 0 6px rgba(0, 240, 255, .7);
 }
-/* 芯片丝印型号 */
-.tech-chip__top b {
+.chip__top b,
+.chip__top s {
   position: absolute;
-  left: 8px;
-  bottom: 6px;
+  left: 10px;
   font-family: var(--mono);
-  font-size: 7px;
   font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: .14em;
-  color: rgba(232, 242, 255, .38);
+  text-decoration: none;
+  line-height: 1.3;
+  letter-spacing: .16em;
   white-space: nowrap;
 }
-.tech-face .tech-chip__side {
+.chip__top b { bottom: 22px; font-size: 13px; color: rgba(0, 240, 255, .82); text-shadow: 0 0 10px rgba(0, 240, 255, .35); }
+.chip__top s { bottom: 9px; font-size: 8px; color: rgba(232, 242, 255, .40); }
+.chip__side {
   position: absolute;
   backface-visibility: visible;
 }
-/* 左侧面：暗；右侧面：亮；背/前侧分别压暗、中性 */
-.tech-chip__side--left {
-  left: -6.5px;
-  top: 0;
-  bottom: 0;
-  width: 13px;
-  transform: rotateY(90deg);
+.chip__side.is-l {
+  left: -6.5px; top: 0; bottom: 0; width: 13px;
+  transform: translateZ(6.5px) rotateY(-90deg);
   background: linear-gradient(180deg, #040d09 0%, #020705 100%);
   box-shadow: inset 2px 0 0 rgba(0, 0, 0, .75);
 }
-.tech-chip__side--right {
-  right: -6.5px;
-  top: 0;
-  bottom: 0;
-  width: 13px;
-  transform: rotateY(-90deg);
+.chip__side.is-r {
+  right: -6.5px; top: 0; bottom: 0; width: 13px;
+  transform: translateZ(6.5px) rotateY(90deg);
   background: linear-gradient(180deg, #1c4a3a 0%, #102a20 100%);
-  box-shadow: inset -2px 0 0 rgba(255, 214, 140, .30);
+  box-shadow: inset -2px 0 0 rgba(255, 214, 140, .28);
 }
-.tech-chip__side--back {
-  top: -6.5px;
-  left: 0;
-  right: 0;
-  height: 13px;
-  transform: rotateX(90deg);
+.chip__side.is-t {
+  top: -6.5px; left: 0; right: 0; height: 13px;
+  transform: translateZ(6.5px) rotateX(90deg);
   background: linear-gradient(90deg, #040d09 0%, #0a1a14 100%);
 }
-.tech-chip__side--front {
-  bottom: -6.5px;
-  left: 0;
-  right: 0;
-  height: 13px;
-  transform: rotateX(-90deg);
+.chip__side.is-b {
+  bottom: -6.5px; left: 0; right: 0; height: 13px;
+  transform: translateZ(6.5px) rotateX(-90deg);
   background: linear-gradient(90deg, #102a20 0%, #071310 100%);
 }
-
-/* 实体针脚：锚在芯片左右长边外侧，随芯片尺寸走；各 5 根共 10 根，
-   每根宽 7px、高 12px、translateZ 6px，正面 + 左右侧三面，左侧压暗右侧提亮 */
-.tech-pins {
+/* 芯片两长边外各 6 根实体针脚 */
+.chip-pins {
   position: absolute;
-  top: 8px;
-  bottom: 8px;
+  top: 9px;
+  bottom: 9px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   pointer-events: none;
 }
-.tech-pins--left { left: -10px; }
-.tech-pins--right { right: -10px; }
-.tech-face .tech-pin {
+.chip-pins.is-l { left: -9px; }
+.chip-pins.is-r { right: -9px; }
+.chip-pin {
   position: relative;
-  width: 7px;
-  height: 12px;
-  transform: translateZ(6px);
-  backface-visibility: visible;
+  width: 6px;
+  height: 9px;
+  transform: translateZ(11px);
   background: linear-gradient(180deg, #f2c97c 0%, #a8762f 100%);
 }
-.tech-pin::before {
+.chip-pin::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 7px;
-  transform: rotateY(-90deg) translateZ(3.5px);
+  left: 0; top: 0; bottom: 0; width: 6px;
+  transform: rotateY(-90deg) translateZ(3px);
   background: #452c10;
 }
-.tech-pin::after {
+.chip-pin::after {
   content: '';
   position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: 7px;
-  transform: rotateY(90deg) translateZ(3.5px);
+  right: 0; top: 0; bottom: 0; width: 6px;
+  transform: rotateY(90deg) translateZ(3px);
   background: #eec268;
 }
 
-/* ── 元件：每块信息是一个焊在板上的独立元件，底板用伪元素 ── */
-.tech-el {
-  position: relative;
-  transform-style: preserve-3d;
-  transform: translateZ(var(--el-z, 20px));
+/* CMOS 纽扣电池：主板上最有辨识度的小件，落在 B 区右下留白 */
+.coin {
+  position: absolute;
+  left: 150px;
+  top: 158px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  transform: translateZ(2px);
+  background:
+    radial-gradient(circle at 36% 30%, #dfe8ef 0 18%, #aab7c2 36%, #717e89 60%, #37414a 82%, #171d24 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .5),
+    inset 0 -1px 0 rgba(0, 0, 0, .7),
+    0 2px 3px rgba(0, 0, 0, .65);
+  pointer-events: none;
 }
-/* 底板：元件本身已抬到 --el-z，伪元素作为子级局部下沉 10px（合成后距板面 = z - 10px），
-   文字只比自己的底板高 10px，「底板+文字」作为一个整体浮起，侧视不被撕开；只比元件大一圈 */
-.tech-el::before {
+.coin::before {
+  content: '+';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--mono);
+  font-size: 13px;
+  color: rgba(12, 20, 26, .55);
+}
+.coin::after {
   content: '';
   position: absolute;
-  inset: -4px -6px;
-  transform: translateZ(-10px);
+  right: -3px;
+  bottom: 3px;
+  width: 16px;
+  height: 7px;
   border-radius: 2px;
-  background: linear-gradient(160deg, rgba(12, 24, 20, .96), rgba(4, 9, 9, .98));
-  border: 1px solid rgba(0, 240, 255, .16);
+  background: linear-gradient(180deg, #cfdae3, #6d7a85);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+}
+
+/* 二维码块：用两层正交细条纹叠出「点阵码」的观感，小尺寸下就是一枚 DataMatrix */
+.dmat {
+  position: absolute;
+  left: 16px;
+  top: 300px;
+  width: 40px;
+  height: 40px;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(232, 242, 255, .34) 0 2px, rgba(0, 0, 0, 0) 2px 5px),
+    repeating-linear-gradient(0deg, rgba(232, 242, 255, .30) 0 3px, rgba(0, 0, 0, 0) 3px 7px),
+    repeating-linear-gradient(90deg, rgba(0, 240, 255, .10) 0 1px, rgba(0, 0, 0, 0) 1px 13px);
+  box-shadow: inset 0 0 0 1px rgba(232, 242, 255, .12);
   pointer-events: none;
 }
 
-/* 立式（高元件）：底板更厚，顶边一道高光 + 底下一道暗边 */
-.tech-el--pillar::before {
-  inset: -7px -8px -5px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), inset 0 -1px 0 rgba(0, 0, 0, .85);
-}
-/* 贴片（矮元件）：底板压扁 */
-.tech-el--smd::before { inset: -3px -7px; }
+/* CMOS 标签丝印（挂在 B 区，放电池右下方，避开 REV.2 丝印） */
+.silk.is-coin { left: 150px; top: 213px; }
 
-.tech-plate__body {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 auto;
-  display: grid;
-  align-content: start;
-  grid-template-columns: minmax(0, 1fr) minmax(110px, 42%);
-  column-gap: 14px;
-  padding: 30px 32px 0;
-  transform-style: preserve-3d;
-}
-
-.tech-plate__stack {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  transform-style: preserve-3d;
-}
-
-/* 1. 俱乐部徽标块 */
-.tech-el--club {
-  --el-z: 60px;
-  --el-accent: #00f0ff;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 3px 6px 3px 3px;
-}
-.tech-plate__logo {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 2px;
-  background: #fff;
-  padding: 3px;
-  object-fit: contain;
-  box-shadow: 0 0 0 1px rgba(0, 240, 255, .38), 0 0 12px rgba(0, 240, 255, .22);
-}
-.tech-plate__club {
-  font-family: var(--disp);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: .14em;
-  color: #e8f2ff;
-  white-space: nowrap;
-}
-
-/* 2. 职衔 */
-.tech-el--role {
-  --el-z: 60px;
-  --el-accent: #39ff14;
-  margin-top: 13px;
-  padding: 2px 6px;
+.tech-el--cert {
+  --el-z: 14px;
+  left: 14px;
+  top: 120px;
   font-family: var(--mono);
   font-size: 10px;
-  line-height: 1.3;
+  line-height: 1.2;
   letter-spacing: .22em;
-  color: #00f0ff;
+  color: #39ff14;
   white-space: nowrap;
 }
-
-/* 3. 姓名：第二高，立式元件 */
-.tech-el--name {
-  --el-z: 82px;
-  --el-accent: #ff2e97;
-  margin-top: 14px;
-  padding: 2px 8px 3px;
-  font-family: var(--sans);
-  font-size: clamp(21px, 6.2vw, 26px);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: .04em;
-  color: #f2fbff;
-  text-shadow: 0 0 18px rgba(0, 240, 255, .22);
-  overflow-wrap: anywhere;
-}
-
-/* 4. 校区 */
-.tech-el--campus {
-  --el-z: 38px;
-  --el-accent: #39ff14;
-  margin-top: 12px;
-  padding: 2px 6px;
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.tech-el--campus .k { flex: none; color: #9fb4c8; letter-spacing: .14em; }
-.tech-el--campus .k::before { content: '>'; margin-right: 4px; color: #39ff14; }
-.tech-el--campus .v { color: #e8f2ff; overflow-wrap: anywhere; }
-
-/* 右列：场次（与姓名同层 82px，绝对定位内收抵消侧视投影） */
-.tech-plate__rail {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  transform-style: preserve-3d;
-}
-
-.tech-el--act {
-  --el-z: 82px;
-  --el-accent: #00f0ff;
-  position: absolute;
-  top: 80px;
-  right: 150px;
-  width: 76px;
-  padding: 3px 5px;
-  display: grid;
-  gap: 3px;
-  justify-items: end;
-  text-align: right;
-  min-width: 0;
-}
-.tech-el--act .k {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: .26em;
-  color: #00f0ff;
-  background: none;
-  -webkit-text-fill-color: #00f0ff;
-}
-.tech-el--act .v {
-  font-size: 11px;
-  line-height: 1.3;
-  letter-spacing: .02em;
-  color: #cfe0f0;
-  max-width: 100%;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: keep-all;
-  overflow-wrap: normal;
-}
-
-/* FY：有厚度的立式字（芯层压深 16px + 盖层最高 30px），浮在芯片右上角 */
-.tech-fy {
-  position: absolute;
-  right: 80px;
-  top: 40px;
-  z-index: 2;
-  transform-style: preserve-3d;
-  transform: translateZ(30px);
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .8));
-  pointer-events: none;
-  user-select: none;
-}
-.tech-fy__core,
-.tech-fy__cap {
-  display: block;
-  font-family: var(--mono);
-  font-size: 54px;
-  font-weight: 700;
-  line-height: .9;
-  letter-spacing: -.02em;
-  padding: 2px 8px 4px;
-}
-.tech-fy__core {
-  position: absolute;
-  inset: 0;
-  transform: translateZ(-16px);
-  /* 实心暗青：盖层是描边字，这一层当字身的厚度，转起来才是立体的块而不是重影 */
-  color: #031015;
-  -webkit-text-stroke: 0;
-}
-.tech-fy__cap {
-  position: relative;
-  color: rgba(0, 240, 255, .14);
-  -webkit-text-stroke: 1.8px rgba(0, 240, 255, .55);
-}
-/* 故障残影：只动 transform + opacity，偶尔抽一下 */
-.tech-glitch {
-  position: relative;
-  display: block;
-}
-.tech-glitch::before,
-.tech-glitch::after {
-  content: 'FY';
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  -webkit-text-stroke-color: currentColor;
-}
-.tech-glitch::before { color: #ff2e97; animation: tech-plate-glitch-a 4.4s steps(1) infinite; }
-.tech-glitch::after { color: #00f0ff; animation: tech-plate-glitch-b 5.3s steps(1) infinite; }
-@keyframes tech-plate-glitch-a {
-  0%, 86%, 100% { opacity: 0; transform: translate3d(-2px, 0, 0); }
-  87% { opacity: .85; transform: translate3d(-5px, -2px, 0); }
-  89% { opacity: .55; transform: translate3d(-3px, 1px, 0); }
-  91% { opacity: 0; transform: translate3d(-2px, 0, 0); }
-}
-@keyframes tech-plate-glitch-b {
-  0%, 90%, 100% { opacity: 0; transform: translate3d(2px, 0, 0); }
-  91% { opacity: .8; transform: translate3d(6px, 1px, 0); }
-  93% { opacity: .5; transform: translate3d(3px, -2px, 0); }
-  95% { opacity: 0; transform: translate3d(2px, 0, 0); }
-}
-
-/* 底部序列带：CERT 标 + 编号 */
-.tech-plate__serialbar {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 8px 38px 26px 20px;
-  padding: 6px 0 4px;
-  border-top: 1px dashed rgba(0, 240, 255, .20);
-  transform-style: preserve-3d;
-}
-.tech-el--cert {
-  --el-z: 16px;
-  --el-accent: #9fb4c8;
-  padding: 2px 6px;
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: .26em;
-  color: #9fb4c8;
-}
+.tech-el--cert .tech-el__cap { padding: 2px 7px; }
 .tech-el--no {
-  --el-z: 14px;
-  --el-accent: #ffb800;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  padding: 1px 8px 3px;
-  font-family: var(--mono);
-  line-height: 1.1;
+  --el-z: 20px;
+  left: 14px;
+  top: 152px;
+  max-width: 190px;
 }
-/* 名册编号说明：极小号、等宽、低对比，只为说明「这是技术员编号不是学号」 */
+.tech-el--no .tech-el__cap { flex-direction: column; align-items: flex-start; gap: 2px; padding: 3px 8px; }
 .tech-el--no .k {
-  font-size: 7px;
-  font-weight: 400;
-  letter-spacing: .3em;
-  color: rgba(232, 242, 255, .55);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: .26em;
+  color: rgba(232, 242, 255, .44);
 }
 .tech-el--no .v {
-  font-size: clamp(17px, 4.6vw, 20px);
-  font-weight: 600;
+  font-family: var(--mono);
+  font-size: 19px;
   letter-spacing: .06em;
-  font-variant-numeric: tabular-nums;
   color: #ffb800;
-  text-shadow: 0 0 14px rgba(255, 184, 0, .35);
+  text-shadow: 0 0 12px rgba(255, 184, 0, .30);
+  white-space: nowrap;
 }
 
-/* ── 背面丝印：竖排压印「技术员」+ 环形电路纹 + 底部序列号 ── */
-.tech-back {
-  position: relative;
-  z-index: 1;
-  height: 100%;
-  width: 100%;
-  padding: 26px 20px 54px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-.tech-back__mark {
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  margin: 0;
-  font-family: var(--sans);
-  font-size: clamp(30px, 8.4vw, 40px);
-  font-weight: 700;
-  letter-spacing: .34em;
-  line-height: 1;
-  color: #08121a;
-  /* 压印：字身比板面更暗，左上打一道青边、右下压一道黑边 */
-  text-shadow:
-    1px 1px 0 rgba(0, 240, 255, .34),
-    -1px -1px 0 rgba(0, 0, 0, .9);
-}
-.tech-back__code {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: .3em;
-  color: rgba(0, 240, 255, .55);
-}
-.tech-back__serial {
+/* ── 响应式：没有 JS 时的兜底梯形（JS 会把 --plate-k 精确写进来）──── */
+.tech-plate-stage { --plate-k: .42; }
+@media (min-width: 380px) { .tech-plate-stage { --plate-k: .45; } }
+@media (min-width: 470px) { .tech-plate-stage { --plate-k: .55; } }
+@media (min-width: 560px) { .tech-plate-stage { --plate-k: .66; } }
+@media (min-width: 640px) { .tech-plate-stage { --plate-k: .76; } }
+@media (min-width: 720px) { .tech-plate-stage { --plate-k: .84; } }
+@media (min-width: 800px) { .tech-plate-stage { --plate-k: .92; } }
+@media (min-width: 880px) { .tech-plate-stage { --plate-k: 1; } }
+/* ===== C 散热区（子 agent 交付，hwz- 前缀）===== */
+/* ==========================================================================
+   hwz · C 散热区（新底板 720×405，C 子板本地 264×238）
+   定位：zone 本地绝对 px，0,0 = C 顶面左上角；不用 %、不用 vw。
+   约束：不用 filter / backdrop-filter / mask；动效只碰 transform 与 opacity；
+         类名与 @keyframes 一律 hwz- 前缀；prefers-reduced-motion 下停转。
+   配色：底 #05060a / 青 #00f0ff / 紫 #b026ff / 琥珀 #ffb800 / 铜 #d6a359。
+   ========================================================================== */
+
+.hwz-zone {
   position: absolute;
-  left: 26px;
-  right: 26px;
-  bottom: 58px;
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(0, 240, 255, .18);
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: .18em;
-  font-variant-numeric: tabular-nums;
-  color: rgba(0, 240, 255, .78);
+  inset: 0;
+  pointer-events: none;
 }
 
-@media (max-width: 420px) {
-  .tech-plate-stage { padding: 18px 14px; }
-  .tech-plate__body { padding: 26px 16px 0; column-gap: 10px; }
-  .tech-fy__core,
-  .tech-fy__cap { font-size: 44px; }
-  .tech-fy { right: 12px; top: 24px; }
-  .tech-chip { width: 132px; height: 104px; }
-  .tech-plate__serialbar { margin: 8px 16px 0; }
-  .tech-back { padding: 24px 16px 52px; }
-  .tech-back__serial { left: 20px; right: 20px; bottom: 54px; font-size: 9px; }
+/* ── 双风扇：A (14,26)、B (138,26)，各 112×112 ── */
+.hwz-fan {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+}
+.hwz-fan--a { left: 14px; top: 26px; }
+.hwz-fan--b { left: 138px; top: 26px; }
+
+/* 导流圈 / 扇罩 */
+.hwz-fan__shroud {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(214, 163, 89, .40);
+  background: radial-gradient(circle at 50% 42%, #0a1414 0%, #05080a 72%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 240, 255, .10),
+    inset 0 2px 6px rgba(0, 0, 0, .7);
 }
 
-/* 降级：减少动态 → 浮动、扫描光带、故障残影全停；旋转与陀螺仪由 JS 屏蔽，板子保持正面 */
+/* 转子：七片扇叶 conic 栅格，匀速慢转，中心轴固定不晃 */
+.hwz-fan__rotor {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from -8deg,
+    rgba(0, 240, 255, .26) 0 16deg,
+    rgba(5, 11, 11, .94) 16deg 51.43deg);
+  animation: hwz-fan-spin 16s linear infinite;
+}
+
+/* 中心轴 */
+.hwz-fan__hub {
+  position: absolute;
+  left: 40px;
+  top: 40px;
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #16303a 0%, #061014 100%);
+  box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .35);
+}
+
+/* 扇罩固定螺丝位：每颗风扇两颗，环上对角 */
+.hwz-fan__screw {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #2a3638 0%, #0a1012 100%);
+  border: 1px solid rgba(214, 163, 89, .50);
+}
+.hwz-fan__screw::before,
+.hwz-fan__screw::after {
+  content: '';
+  position: absolute;
+  background: rgba(214, 163, 89, .42);
+}
+.hwz-fan__screw::before { left: 2px; top: 5px; width: 6px; height: 1px; }
+.hwz-fan__screw::after  { left: 5px; top: 2px; width: 1px; height: 6px; }
+.hwz-fan__screw--a1,
+.hwz-fan__screw--b1 { top: 5px; left: 9px; }
+.hwz-fan__screw--a2,
+.hwz-fan__screw--b2 { bottom: 5px; right: 9px; }
+
+/* 出风口朝向：外侧罩缘一条竖向出风口缝，A 朝左、B 朝右 */
+.hwz-fan__outlet {
+  position: absolute;
+  top: 44px;
+  width: 3px;
+  height: 24px;
+  border-radius: 1px;
+  background: rgba(0, 0, 0, .8);
+  border: 1px solid rgba(214, 163, 89, .30);
+}
+.hwz-fan__outlet--left  { left: 1px; }
+.hwz-fan__outlet--right { right: 1px; }
+
+/* ── 横向均热板 / 热管：(14,150) 236×30 ── */
+.hwz-vapor {
+  position: absolute;
+  left: 14px;
+  top: 150px;
+  width: 236px;
+  height: 30px;
+}
+.hwz-vapor__plate {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: linear-gradient(160deg, #10201c 0%, #081210 100%);
+  border: 1px solid rgba(214, 163, 89, .22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+/* 两根热管：上下平行，铜色弱对比 */
+.hwz-vapor__pipe {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #d6a359 0%, #8f6224 100%);
+  opacity: .75;
+}
+.hwz-vapor__pipe--a { top: 7px; }
+.hwz-vapor__pipe--b { bottom: 7px; }
+
+/* ── 出风口格栅：(14,192) 236×30，竖向栅条 ── */
+.hwz-grille {
+  position: absolute;
+  left: 14px;
+  top: 192px;
+  width: 236px;
+  height: 30px;
+}
+.hwz-grille__slats {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 240, 255, .10);
+  background: repeating-linear-gradient(90deg,
+    rgba(0, 0, 0, .85) 0 3px,
+    rgba(214, 163, 89, .12) 3px 5px,
+    rgba(5, 10, 9, .90) 5px 10px);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8);
+}
+
+/* ── 四角 M2 螺柱：r5（直径 10），不压风扇 ── */
+.hwz-stud {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #2a3638 0%, #0a1012 100%);
+  border: 1px solid rgba(214, 163, 89, .50);
+}
+.hwz-stud::before,
+.hwz-stud::after {
+  content: '';
+  position: absolute;
+  background: rgba(214, 163, 89, .42);
+}
+.hwz-stud::before { left: 1px; top: 4px; width: 6px; height: 1px; }
+.hwz-stud::after  { left: 4px; top: 1px; width: 1px; height: 6px; }
+.hwz-stud--tl { left: 8px;   top: 8px; }
+.hwz-stud--tr { left: 248px; top: 8px; }
+.hwz-stud--bl { left: 8px;   top: 220px; }
+.hwz-stud--br { left: 248px; top: 220px; }
+
+/* ── 转子动画 ── */
+@keyframes hwz-fan-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+/* ── 减弱动态：转子停转，其余平贴件不依赖动画 ── */
 @media (prefers-reduced-motion: reduce) {
-  .tech-plate-float { animation: none; }
-  .tech-plate { transform: none !important; cursor: default; }
-  .tech-face__scan i { animation: none; opacity: 0; }
-  .tech-glitch::before,
-  .tech-glitch::after { animation: none; opacity: 0; }
+  .hwz-fan__rotor { animation: none; }
 }
+/* ===== D 存储区（子 agent 交付，stz- 前缀）===== */
+/* ==========================================================================
+   ZONE-D 存储与扩展层 · v6
+   画布：D 区顶面本地 488×155 px（0,0 = 顶面左上角），定位全部本地 px。
+   亮度分级：底板 < 器件 PCB < 器件芯片 < 金属件/金手指。
+   约束：不用 filter / backdrop-filter / mask / clip-path；动效只碰 transform /
+         opacity（本片段无动画）；类名与关键帧一律 stz- 前缀。
+   配色：底 #08130f / PCB 墨绿 #17422c·#123a26 / 青 #00f0ff / 紫 #b026ff /
+         铜 #d6a359 / 银 #c9d4d8 / 荧光绿 #39ff14。
+   ========================================================================== */
+
+.stz-d {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+/* ── 1. DDR5 SO-DIMM ─────────────────────────────────────────────────────
+   槽体 x11..211 / y38..47；两端卡扣高出模块顶面 4px；内存条 x16..206 / y16..40，
+   厚 4px，金手指一侧朝下咬合进槽，KEY 缺口偏左非对称。 */
+
+.stz-rslot {
+  position: absolute;
+  left: 11px;
+  top: 38px;
+  width: 200px;
+  height: 9px;
+  background: #020604;
+  border-top: 1px solid rgba(0, 240, 255, .14);
+  border-bottom: 1px solid rgba(0, 0, 0, .65);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8);
+}
+.stz-rslot__clip {
+  position: absolute;
+  top: -4px;
+  width: 8px;
+  height: 16px;
+  transform-style: preserve-3d;
+  background: linear-gradient(180deg, #334244 0%, #162020 100%);
+  border: 1px solid rgba(214, 163, 89, .50);
+  border-radius: 1px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10);
+}
+.stz-rslot__clip--l { left: 0; }
+.stz-rslot__clip--r { right: 0; }
+
+.stz-ram {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 190px;
+  height: 24px;
+  transform-style: preserve-3d;
+}
+.stz-ram__top {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(4px);
+  border-radius: 2px;
+  background: linear-gradient(160deg, #17422c 0%, #0f2f20 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 240, 255, .22),
+    inset 0 1px 0 rgba(255, 255, 255, .10);
+}
+/* 四片侧壁：offset -2px，translateZ(2px) 旋转 90°，厚度 4px */
+.stz-ram__wall {
+  position: absolute;
+  backface-visibility: visible;
+}
+.stz-ram__wall--b {
+  top: -2px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  transform: translateZ(2px) rotateX(90deg);
+  background: linear-gradient(90deg, #071510 0%, #103524 100%);
+}
+.stz-ram__wall--f {
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  transform: translateZ(2px) rotateX(-90deg);
+  background: linear-gradient(90deg, #1d4a36 0%, #0c281b 100%);
+}
+.stz-ram__wall--l {
+  left: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  transform: translateZ(2px) rotateY(-90deg);
+  background: linear-gradient(180deg, #0a1f16 0%, #071510 100%);
+}
+.stz-ram__wall--r {
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  transform: translateZ(2px) rotateY(90deg);
+  background: linear-gradient(180deg, #215540 0%, #0e2c20 100%);
+}
+/* 片上 DRAM 颗粒：厚 1.5px，深灰近黑 + 1px 亮边，坐在内存顶面 */
+.stz-chip {
+  position: absolute;
+  transform-style: preserve-3d;
+}
+.stz-chip__top {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(1.5px);
+  border-radius: 1px;
+  background: #0a1410;
+  box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .28);
+}
+.stz-chip__wall {
+  position: absolute;
+  backface-visibility: visible;
+}
+.stz-chip__wall--b {
+  top: -0.75px;
+  left: 0;
+  right: 0;
+  height: 1.5px;
+  transform: translateZ(0.75px) rotateX(90deg);
+  background: #071510;
+}
+.stz-chip__wall--l {
+  left: -0.75px;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  transform: translateZ(0.75px) rotateY(-90deg);
+  background: #0a1f16;
+}
+.stz-chip__wall--f {
+  bottom: -0.75px;
+  left: 0;
+  right: 0;
+  height: 1.5px;
+  transform: translateZ(0.75px) rotateX(-90deg);
+  background: #1d4a36;
+}
+.stz-ram__chip--a { left: 10px; top: 5px; width: 30px; height: 10px; }
+.stz-ram__chip--b { left: 54px; top: 5px; width: 30px; height: 10px; }
+.stz-ram__chip--c { left: 98px; top: 5px; width: 30px; height: 10px; }
+.stz-ram__chip--d { left: 142px; top: 5px; width: 30px; height: 10px; }
+/* 金手指：两段铜触点，中间 7px 非对称防呆缺口（偏左，不居中） */
+.stz-ram__fingers {
+  position: absolute;
+  bottom: 0;
+  height: 5px;
+  background: repeating-linear-gradient(90deg,
+    rgba(214, 163, 89, .88) 0 2px,
+    rgba(8, 16, 13, .95) 2px 5px);
+}
+.stz-ram__fingers--a { left: 8px; width: 52px; }
+.stz-ram__fingers--b { left: 67px; right: 8px; }
+
+/* ── 2. M.2 2230 无线网卡 ────────────────────────────────────────────────
+   槽体 x18..27 / y74..116；网卡 x24..120 / y74..116，厚 3px；
+   绿色 PCB + 金属屏蔽罩 + 主控 + 晶振 + 尾端银螺丝，两根天线细线向右引出。 */
+
+.stz-wslot {
+  position: absolute;
+  left: 18px;
+  top: 74px;
+  width: 9px;
+  height: 42px;
+  background: #020604;
+  border-top: 1px solid rgba(176, 38, 255, .18);
+  border-bottom: 1px solid rgba(176, 38, 255, .18);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8);
+}
+.stz-wifi {
+  position: absolute;
+  left: 24px;
+  top: 74px;
+  width: 96px;
+  height: 42px;
+  transform-style: preserve-3d;
+}
+.stz-wifi__top {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(3px);
+  border-radius: 2px;
+  background: linear-gradient(165deg, #14382a 0%, #0e2a1e 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(176, 38, 255, .20),
+    inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.stz-wifi__wall {
+  position: absolute;
+  backface-visibility: visible;
+}
+.stz-wifi__wall--b {
+  top: -1.5px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  transform: translateZ(1.5px) rotateX(90deg);
+  background: linear-gradient(90deg, #071510 0%, #103524 100%);
+}
+.stz-wifi__wall--f {
+  bottom: -1.5px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  transform: translateZ(1.5px) rotateX(-90deg);
+  background: linear-gradient(90deg, #1d4a36 0%, #0c281b 100%);
+}
+.stz-wifi__wall--l {
+  left: -1.5px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  transform: translateZ(1.5px) rotateY(-90deg);
+  background: linear-gradient(180deg, #0a1f16 0%, #071510 100%);
+}
+.stz-wifi__wall--r {
+  right: -1.5px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  transform: translateZ(1.5px) rotateY(90deg);
+  background: linear-gradient(180deg, #215540 0%, #0e2c20 100%);
+}
+/* 金属屏蔽罩：比 PCB 浅一档，罩面两道凹槽 */
+.stz-wifi__shield {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  width: 58px;
+  height: 26px;
+  border-radius: 2px;
+  background: linear-gradient(160deg, #33543f 0%, #244232 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(214, 163, 89, .22),
+    inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.stz-wifi__shield::before,
+.stz-wifi__shield::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  width: 1px;
+  background: rgba(0, 0, 0, .35);
+}
+.stz-wifi__shield::before { left: 18px; }
+.stz-wifi__shield::after { left: 34px; }
+.stz-wifi__chip--main { left: 20px; top: 11px; width: 18px; height: 14px; }
+.stz-wifi__xtal {
+  position: absolute;
+  left: 70px;
+  top: 10px;
+  width: 12px;
+  height: 10px;
+  background: #0a1410;
+  border: 1px solid rgba(57, 255, 20, .28);
+  border-radius: 1px;
+}
+.stz-wifi__pad {
+  position: absolute;
+  left: 70px;
+  top: 24px;
+  width: 10px;
+  height: 8px;
+  background: #0a1410;
+  border: 1px solid rgba(0, 240, 255, .28);
+  border-radius: 1px;
+}
+/* 左缘金手指：竖排两段，中间非对称防呆缺口 */
+.stz-wifi__fingers {
+  position: absolute;
+  left: 0;
+  width: 5px;
+  background: repeating-linear-gradient(180deg,
+    rgba(214, 163, 89, .88) 0 2px,
+    rgba(8, 16, 13, .95) 2px 5px);
+}
+.stz-wifi__fingers--a { top: 4px; height: 14px; }
+.stz-wifi__fingers--b { top: 23px; height: 15px; }
+/* 尾端银色固定螺丝 */
+.stz-wifi__screw {
+  position: absolute;
+  right: 4px;
+  top: 17px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #c9d4d8 0%, #5a6a6e 100%);
+  box-shadow: inset 0 0 0 1px rgba(232, 242, 255, .35);
+}
+.stz-wifi__screw::before,
+.stz-wifi__screw::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: rgba(30, 42, 46, .55);
+  transform: translate(-50%, -50%);
+}
+.stz-wifi__screw::before { width: 60%; height: 1px; }
+.stz-wifi__screw::after { width: 1px; height: 60%; }
+/* 天线走线：L 形 2px 细线，铜色 / 浅灰，端点焊盘；全部留在 D 区内部 */
+.stz-trace {
+  position: absolute;
+  border: 0 solid rgba(214, 163, 89, .60);
+}
+.stz-trace--a {
+  left: 120px;
+  top: 84px;
+  width: 30px;
+  height: 12px;
+  border-left-width: 2px;
+  border-bottom-width: 2px;
+}
+.stz-trace--b {
+  left: 120px;
+  top: 92px;
+  width: 38px;
+  height: 12px;
+  border-left-width: 2px;
+  border-top-width: 2px;
+  border-color: rgba(159, 180, 200, .55);
+}
+.stz-trace__pad {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(214, 163, 89, .65);
+}
+.stz-trace--a .stz-trace__pad { left: 29px; top: 11px; }
+.stz-trace--b .stz-trace__pad {
+  left: 37px;
+  top: -1px;
+  background: rgba(159, 180, 200, .65);
+}
+
+/* ── 3. M.2 2280 固态硬盘 ────────────────────────────────────────────────
+   连接器 x240..416 / y130..139；盘体 x240..416 / y131..175，厚 4px；
+   盘体从底边 y=155 向下探出 20px（唯一授权越界）。金手指在顶边，含 KEY M 缺口。 */
+
+.stz-sslot {
+  position: absolute;
+  left: 240px;
+  top: 130px;
+  width: 176px;
+  height: 9px;
+  background: #020604;
+  border-top: 1px solid rgba(214, 163, 89, .22);
+  border-bottom: 1px solid rgba(0, 0, 0, .65);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8);
+}
+.stz-ssd {
+  position: absolute;
+  left: 240px;
+  top: 131px;
+  width: 176px;
+  height: 44px;
+  transform-style: preserve-3d;
+}
+.stz-ssd__top {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(4px);
+  border-radius: 2px;
+  background: linear-gradient(165deg, #123a26 0%, #0c281b 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 240, 255, .20),
+    inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+.stz-ssd__wall {
+  position: absolute;
+  backface-visibility: visible;
+}
+.stz-ssd__wall--b {
+  top: -2px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  transform: translateZ(2px) rotateX(90deg);
+  background: linear-gradient(90deg, #071510 0%, #103524 100%);
+}
+.stz-ssd__wall--f {
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  transform: translateZ(2px) rotateX(-90deg);
+  background: linear-gradient(90deg, #1d4a36 0%, #0c281b 100%);
+}
+.stz-ssd__wall--l {
+  left: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  transform: translateZ(2px) rotateY(-90deg);
+  background: linear-gradient(180deg, #0a1f16 0%, #071510 100%);
+}
+.stz-ssd__wall--r {
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  transform: translateZ(2px) rotateY(90deg);
+  background: linear-gradient(180deg, #215540 0%, #0e2c20 100%);
+}
+/* 顶边金手指：两段铜触点，KEY M 缺口偏左（约 39% 处），缺口处断开 */
+.stz-ssd__fingers {
+  position: absolute;
+  top: 0;
+  height: 7px;
+  background: repeating-linear-gradient(90deg,
+    rgba(214, 163, 89, .88) 0 2px,
+    rgba(8, 16, 13, .95) 2px 5px);
+}
+.stz-ssd__fingers--a { left: 12px; width: 58px; }
+.stz-ssd__fingers--b { left: 77px; right: 12px; }
+/* 主控（方形，带丝印点）+ 两颗 NAND（长方形，比主控大） */
+.stz-ssd__chip--main { left: 12px; top: 13px; width: 18px; height: 18px; }
+.stz-ssd__chip--n1 { left: 36px; top: 13px; width: 30px; height: 18px; }
+.stz-ssd__chip--n2 { left: 70px; top: 13px; width: 30px; height: 18px; }
+.stz-ssd__chip--main .stz-chip__top i {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(0, 240, 255, .70);
+}
+/* 尾端固定螺丝孔：白色丝印圆圈 + 铜色螺柱 */
+.stz-ssd__hole {
+  position: absolute;
+  right: 8px;
+  top: 17px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #d6a359 0%, #6d4c1c 100%);
+  box-shadow: inset 0 0 0 1px rgba(232, 242, 255, .55);
+}
+.stz-ssd__mark {
+  position: absolute;
+  left: 12px;
+  top: 34px;
+  font-family: Consolas, monospace;
+  font-size: 6px;
+  font-weight: 400;
+  letter-spacing: .10em;
+  color: rgba(232, 242, 255, .34);
+  white-space: nowrap;
+}
+
+/* ── 4. M2 螺柱 ×4：8×8，厚 3px，坐于板面 ────────────────────────────── */
+
+.stz-stud {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  transform-style: preserve-3d;
+}
+.stz-stud--a { left: 16px; top: 58px; }
+.stz-stud--b { left: 216px; top: 58px; }
+.stz-stud--c { left: 16px; top: 128px; }
+.stz-stud--d { left: 460px; top: 128px; }
+.stz-stud__top {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(3px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #334244 0%, #0a1012 100%);
+  box-shadow: inset 0 0 0 1px rgba(214, 163, 89, .50);
+}
+.stz-stud__wall {
+  position: absolute;
+  backface-visibility: visible;
+}
+.stz-stud__wall--b {
+  top: -1.5px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  transform: translateZ(1.5px) rotateX(90deg);
+  background: #071510;
+}
+.stz-stud__wall--l {
+  left: -1.5px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  transform: translateZ(1.5px) rotateY(-90deg);
+  background: #0a1f16;
+}
+.stz-stud__wall--f {
+  bottom: -1.5px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  transform: translateZ(1.5px) rotateX(-90deg);
+  background: #1d4a36;
+}
+
+/* ── 丝印：平贴板面，位置写死在 CSS，全部落在 0..484 × 0..152 ────────── */
+
+.stz-silk {
+  position: absolute;
+  transform: translateZ(0.2px);
+  font-family: Consolas, monospace;
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: .14em;
+  color: rgba(232, 242, 255, .34);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.stz-silk--ram  { left: 30px;  top: 48px; }
+.stz-silk--wifi { left: 126px; top: 119px; }
+.stz-silk--keym { left: 182px; top: 119px; }
+.stz-silk--ssd  { left: 424px; top: 140px; }
+.stz-silk--m2   { left: 230px; top: 60px; }
+/* ===== 电子流 / 斜向流光（子 agent 交付，flowz- 前缀）===== */
+/* ── flowz 四格贴面层 ─────────────────────────────────────────
+   底板 720×405 固定 px；四格各自 absolute 定位到子板矩形，overflow:hidden。
+   内部坐标为板内绝对 px 减格原点；斜带四格共用同一 keyframes 与同一 delay，
+   条起点按板内绝对 x 设定，拼出一条连续 22° 斜带。
+   动效只碰 transform / opacity；禁 filter / backdrop-filter / mask / clip-path。
+   类名与 @keyframes 一律 flowz- 前缀。 */
+
+.flowz {
+  position: absolute;
+  overflow: hidden;
+  transform: translateZ(5px);
+}
+
+/* A 身份区 x0..232, y0..392 */
+.flowz--a { left: 0;    top: 0;   width: 232px; height: 392px; }
+/* B 逻辑区 x232..456, y0..250 */
+.flowz--b { left: 232px; top: 0;   width: 224px; height: 250px; }
+/* C 散热区 x456..720, y12..250 */
+.flowz--c { left: 456px; top: 12px; width: 264px; height: 238px; }
+/* D 存储区 x232..720, y250..405 */
+.flowz--d { left: 232px; top: 250px; width: 488px; height: 155px; }
+
+/* ── ① 22° 斜向流光带：四格同一 keyframes / 同一 delay，长间隔慢扫 ── */
+.flowz-sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.flowz-sweep__band {
+  position: absolute;
+  width: 70px;
+  height: 620px;
+  opacity: 0;
+  background: linear-gradient(90deg,
+    rgba(0, 240, 255, 0) 0%,
+    rgba(0, 240, 255, .12) 45%,
+    rgba(176, 38, 255, .08) 55%,
+    rgba(0, 240, 255, 0) 100%);
+  animation: flowz-sweep-x 12s cubic-bezier(.45, .05, .35, 1) infinite;
+}
+/* 条位按板内绝对 x（板中心 x=360, y=202）减格原点落位 */
+.flowz-sweep__band--a { left: 325px;  top: -108px; }
+.flowz-sweep__band--b { left: 93px;   top: -108px; }
+.flowz-sweep__band--c { left: -131px; top: -120px; }
+.flowz-sweep__band--d { left: 93px;   top: -358px; }
+
+@keyframes flowz-sweep-x {
+  0%   { transform: rotate(22deg) translate3d(-435px, 0, 0); opacity: 0; }
+  10%  { opacity: .9; }
+  30%  { transform: rotate(22deg) translate3d(435px, 0, 0); opacity: .9; }
+  42%  { transform: rotate(22deg) translate3d(435px, 0, 0); opacity: 0; }
+  100% { transform: rotate(22deg) translate3d(-435px, 0, 0); opacity: 0; }
+}
+
+/* ── ② 水平走线 + 小而快的电子点 ── */
+.flowz-trace {
+  position: absolute;
+  display: block;
+}
+.flowz-trace__line {
+  position: absolute;
+  display: block;
+}
+.flowz-trace__dot {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+/* A：下部横线，铜色 */
+.flowz-trace--a { left: 14px; top: 364px; width: 204px; height: 1px; }
+.flowz-trace--a .flowz-trace__line {
+  left: 0; right: 0; top: 0;
+  border-top: 1px solid rgba(214, 163, 89, .15);
+}
+.flowz-trace--a .flowz-trace__dot {
+  left: 0; top: 50%; margin-top: -1.5px;
+  background: #d6a359;
+  box-shadow: 0 0 5px rgba(214, 163, 89, .75);
+  animation: flowz-dot-a 6s linear infinite;
+}
+@keyframes flowz-dot-a {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  12%  { opacity: .85; }
+  88%  { opacity: .85; }
+  100% { transform: translate3d(204px, 0, 0); opacity: 0; }
+}
+
+/* B：中部横线，青色 */
+.flowz-trace--b { left: 14px; top: 214px; width: 196px; height: 1px; }
+.flowz-trace--b .flowz-trace__line {
+  left: 0; right: 0; top: 0;
+  border-top: 1px solid rgba(0, 240, 255, .15);
+}
+.flowz-trace--b .flowz-trace__dot {
+  left: 0; top: 50%; margin-top: -1.5px;
+  background: #00f0ff;
+  box-shadow: 0 0 5px rgba(0, 240, 255, .75);
+  animation: flowz-dot-b 5s linear infinite;
+}
+@keyframes flowz-dot-b {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  12%  { opacity: .85; }
+  88%  { opacity: .85; }
+  100% { transform: translate3d(196px, 0, 0); opacity: 0; }
+}
+
+/* C：中部横线，荧光绿 */
+.flowz-trace--c { left: 14px; top: 214px; width: 236px; height: 1px; }
+.flowz-trace--c .flowz-trace__line {
+  left: 0; right: 0; top: 0;
+  border-top: 1px solid rgba(57, 255, 20, .14);
+}
+.flowz-trace--c .flowz-trace__dot {
+  left: 0; top: 50%; margin-top: -1.5px;
+  background: #39ff14;
+  box-shadow: 0 0 5px rgba(57, 255, 20, .7);
+  animation: flowz-dot-c 5.5s linear infinite;
+}
+@keyframes flowz-dot-c {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  12%  { opacity: .8; }
+  88%  { opacity: .8; }
+  100% { transform: translate3d(236px, 0, 0); opacity: 0; }
+}
+
+/* D：下部横线，紫色 */
+.flowz-trace--d { left: 14px; top: 118px; width: 460px; height: 1px; }
+.flowz-trace--d .flowz-trace__line {
+  left: 0; right: 0; top: 0;
+  border-top: 1px solid rgba(176, 38, 255, .15);
+}
+.flowz-trace--d .flowz-trace__dot {
+  left: 0; top: 50%; margin-top: -1.5px;
+  background: #b026ff;
+  box-shadow: 0 0 5px rgba(176, 38, 255, .75);
+  animation: flowz-dot-d 6.5s linear infinite;
+}
+@keyframes flowz-dot-d {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  12%  { opacity: .85; }
+  88%  { opacity: .85; }
+  100% { transform: translate3d(460px, 0, 0); opacity: 0; }
+}
+
+/* ── ③ 板边呼吸光晕：每格内侧窄框，渐变 + opacity，慢呼吸、相位错开 ── */
+.flowz-edge {
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(0, 240, 255, .14);
+  border-radius: 4px;
+  box-shadow: inset 0 0 10px rgba(0, 240, 255, .05);
+  animation: flowz-edge-breathe 7s ease-in-out infinite alternate;
+}
+.flowz--b .flowz-edge { animation-delay: 1.2s; }
+.flowz--c .flowz-edge { animation-delay: 2.4s; }
+.flowz--d .flowz-edge { animation-delay: 3.6s; }
+@keyframes flowz-edge-breathe {
+  from { opacity: .40; }
+  to   { opacity: .66; }
+}
+
+/* ── ④ 指示点慢闪：四枚相位错开 ── */
+.flowz-lamp {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+.flowz-lamp--a {
+  left: 206px; top: 26px;
+  background: #00f0ff;
+  box-shadow: 0 0 6px rgba(0, 240, 255, .8);
+  animation: flowz-lamp-a 3.6s ease-in-out infinite alternate;
+}
+@keyframes flowz-lamp-a {
+  from { opacity: .25; }
+  to   { opacity: .9; }
+}
+.flowz-lamp--b {
+  left: 200px; top: 24px;
+  background: #ff2e97;
+  box-shadow: 0 0 6px rgba(255, 46, 151, .8);
+  animation: flowz-lamp-b 4.4s ease-in-out .9s infinite alternate;
+}
+@keyframes flowz-lamp-b {
+  from { opacity: .85; }
+  to   { opacity: .28; }
+}
+.flowz-lamp--c {
+  left: 238px; top: 24px;
+  background: #39ff14;
+  box-shadow: 0 0 6px rgba(57, 255, 20, .8);
+  animation: flowz-lamp-c 5.2s ease-in-out 1.8s infinite alternate;
+}
+@keyframes flowz-lamp-c {
+  from { opacity: .28; }
+  to   { opacity: .88; }
+}
+.flowz-lamp--d {
+  left: 456px; top: 128px;
+  background: #ffb800;
+  box-shadow: 0 0 6px rgba(255, 184, 0, .8);
+  animation: flowz-lamp-d 4.8s ease-in-out .4s infinite alternate;
+}
+@keyframes flowz-lamp-d {
+  from { opacity: .85; }
+  to   { opacity: .30; }
+}
+
+/* ── 减少动态：全部 flowz 动效停止，静态走线 / 板边框保留 ── */
+@media (prefers-reduced-motion: reduce) {
+  .flowz-sweep__band,
+  .flowz-trace__dot,
+  .flowz-edge,
+  .flowz-lamp {
+    animation: none;
+  }
+  .flowz-sweep__band { opacity: 0; }
+  .flowz-trace__dot  { opacity: 0; }
+  .flowz-edge        { opacity: .4; }
+  .flowz-lamp        { opacity: .35; }
+}
+/* 集成校准层：只放「跨片段对位」的微调，必须在 hwz- / stz- / flowz- 之后加载。
+   不动各区的器件设计，只修接缝与 1–2px 的咬合冲突。 */
+
+/* C 区出风口格栅与右下两枚螺柱原本重叠 2×2px，格栅收 4px 让开 */
+.sb.is-c .hwz-grille { height: 26px; }
 
 /* 技副入口卡沿用同一套金色语言，和工牌对上 */
 .entry-card-tech { border-color: rgba(245, 179, 1, .34); }
