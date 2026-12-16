@@ -2737,6 +2737,7 @@ button.admin-row-main.is-pressing {
   --kai: 'STKaiti', 'KaiTi', '楷体', 'Kaiti SC', 'Songti SC', 'SimSun', serif;
   --xing: 'STXingkai', '华文行楷', 'Xingkai SC', 'STXingkai-SC', 'STKaiti', 'KaiTi', '楷体', serif;
   --plate-t: 12px;          /* 板厚 */
+  --plate-d: 12px;          /* 板厚（旧变量名，保留别名，任何旧引用仍能解析） */
   --bw: 720px;              /* 板宽（设计尺寸） */
   --bh: 405px;              /* 板高（设计尺寸） */
   --pcb-copper: #d6a359;
@@ -2804,13 +2805,27 @@ button.admin-row-main.is-pressing {
   transform-style: preserve-3d;
 }
 
-/* 板本体：JS 直接写 inline transform（rotateX/rotateY），CSS 不插手 */
+/* 板本体：JS 只写 --tx/--ty/--rx/--ry 四个自定义属性，CSS 负责合成
+   （合成顺序与改造前完全一致：位移 → 绕 X → 绕 Y，保证拖拽/陀螺仪/视差行为不变） */
 .tech-plate {
   position: relative;
   width: var(--bw);
   height: var(--bh);
   transform-style: preserve-3d;
+  transform:
+    translate3d(var(--tx, 0px), var(--ty, 0px), 0)
+    rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg));
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-y;
   will-change: transform;
+}
+.tech-plate.is-dragging {
+  cursor: grabbing;
+  touch-action: none;
 }
 
 /* ── 子板引擎：每块都是完整六面体 ─────────────────────────────────────
