@@ -3074,6 +3074,9 @@ button.admin-row-main.is-pressing {
   padding: 3px 8px;
   transform: translateZ(var(--el-z));
   backface-visibility: hidden;
+  /* 2026-12-16：3D 板面倾斜时文字走 GPU 双线性采样会发灰发软。
+     提升为独立合成层后 Chrome 按最终设备像素重新栅格化，笔画边缘能落回 1px 网格。 */
+  will-change: transform;
   background:
     linear-gradient(168deg, rgba(16, 34, 27, .98) 0%, rgba(6, 14, 12, .99) 58%, rgba(9, 20, 16, .99) 100%);
   box-shadow:
@@ -3202,11 +3205,18 @@ button.admin-row-main.is-pressing {
   font-weight: 700;
   line-height: 1.14;
   letter-spacing: .05em;
-  color: #f6fcff;
+  color: #fbfeff;
+  /* 2026-12-16 修「名字发糊」：
+     ① 去掉笔画顶端的 1px 白色偏移——深底白字再加白边＝双重边缘，肉眼就是糊；
+     ② 青色外发光从 18px/.20 收到 10px/.12，只留一点点边光，不再往字缝里渗；
+     ③ 保留向下 1px 的暗描边，它提供的是清晰度而不是柔化；
+     ④ 显式打开灰度抗锯齿，行楷笔画细，次像素渲染会在深底上泛彩边。 */
   text-shadow:
-    0 1px 0 rgba(255, 255, 255, .26),
-    0 -1px 0 rgba(0, 0, 0, .9),
-    0 0 18px rgba(0, 240, 255, .20);
+    0 -1px 0 rgba(0, 0, 0, .92),
+    0 0 10px rgba(0, 240, 255, .12);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
   white-space: nowrap;
 }
 .tech-el--campus {
@@ -4813,16 +4823,20 @@ button.admin-row-main.is-pressing {
 
 
 /* ===== 电子流 / 走线（flowz- 前缀）===== */
-/* ── flowz v8 · 四格贴面层 ───────────────────────────────────────────────
+/* ── flowz v9 · 四格贴面层 ───────────────────────────────────────────────
    底板 720×405 固定 px；四格各自 absolute 定位到子板矩形，overflow:hidden。
    内部坐标为板内绝对 px 减格原点。
-   v8 改动（2026-12-16）：
-     上一版每格只有「一条 1px 横线 + 一个点」外加若干与线无关的斜扫光，点与线路既不对齐、
-     也没有分支和过孔，读出来是「几个点在飘」而不是「电流走线」。
-     本版每格固定为：母线（电子就在这条线上跑，同一套坐标）＋ 分支（竖线）＋ 过孔（焊盘环）。
-     电子只沿 +x 推进，全程不回摆：位移向量与母线切向恒为 0°。
-   动效只碰 transform / opacity；禁 filter / backdrop-filter / mask / clip-path。
-   类名与 @keyframes 一律 flowz- 前缀。 */
+
+   v9 改动（2026-12-16 第二轮）：
+     上一版每格只有一条水平母线 + 一条竖支线，电子用 translateX 直推，
+     读出来就是「所有点一起水平向右移」，与电路无关。
+     本版走线改为 SVG 折线（含 90° 拐角与分支），一条 path 只在一处定义，
+     电子用 animateMotion + mpath 绑定同一条 path —— 电子与铜线共用同一份几何，
+     到拐角必然跟着拐弯，不存在「点在飘、线在别处」。
+     斜向扫光带整块移除（那层横扫是最像「整体横移」的观感来源）。
+
+   颜色每格一套：A 金 / B 青 / C 绿 / D 紫，由 --fz-c 下发到 SVG 内部。
+   除指示点与板边呼吸外不再叠加其他运动层。 */
 
 .flowz {
   position: absolute;
@@ -4831,66 +4845,40 @@ button.admin-row-main.is-pressing {
 }
 
 /* A 身份区 x0..232, y0..392 */
-.flowz--a { left: 0;    top: 0;   width: 232px; height: 392px; }
+.flowz--a { left: 0;    top: 0;    width: 232px; height: 392px; --fz-c: #d6a359; }
 /* B 逻辑区 x232..456, y0..250 */
-.flowz--b { left: 232px; top: 0;   width: 224px; height: 250px; }
+.flowz--b { left: 232px; top: 0;   width: 224px; height: 250px; --fz-c: #00f0ff; }
 /* C 散热区 x456..720, y12..250 */
-.flowz--c { left: 456px; top: 12px; width: 264px; height: 238px; }
+.flowz--c { left: 456px; top: 12px; width: 264px; height: 238px; --fz-c: #39ff14; }
 /* D 存储区 x232..720, y250..405 */
-.flowz--d { left: 232px; top: 250px; width: 488px; height: 155px; }
+.flowz--d { left: 232px; top: 250px; width: 488px; height: 155px; --fz-c: #b026ff; }
 
-/* ── ① 22° 斜向流光带：四格同一 keyframes / 同一 delay，长间隔慢扫 ── */
-.flowz-sweep {
+/* ── ① 走线画布：与格同尺寸，viewBox 1:1 映射，不缩放 ── */
+.flowz-svg {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-}
-.flowz-sweep__band {
-  position: absolute;
-  width: 70px;
-  height: 620px;
-  opacity: 0;
-  background: linear-gradient(90deg,
-    rgba(0, 240, 255, 0) 0%,
-    rgba(0, 240, 255, .12) 45%,
-    rgba(176, 38, 255, .08) 55%,
-    rgba(0, 240, 255, 0) 100%);
-  animation: flowz-sweep-x 12s cubic-bezier(.45, .05, .35, 1) infinite;
-}
-.flowz-sweep__band--a { left: 325px;  top: -108px; }
-.flowz-sweep__band--b { left: 93px;   top: -108px; }
-.flowz-sweep__band--c { left: -131px; top: -120px; }
-.flowz-sweep__band--d { left: 93px;   top: -358px; }
-
-@keyframes flowz-sweep-x {
-  0%   { transform: rotate(22deg) translate3d(-435px, 0, 0); opacity: 0; }
-  10%  { opacity: .9; }
-  30%  { transform: rotate(22deg) translate3d(435px, 0, 0); opacity: .9; }
-  42%  { transform: rotate(22deg) translate3d(435px, 0, 0); opacity: 0; }
-  100% { transform: rotate(22deg) translate3d(-435px, 0, 0); opacity: 0; }
-}
-
-/* ── ② 线路：母线（电子跑的那条）+ 分支（竖线）+ 过孔 ── */
-.flowz-net {
-  position: absolute;
   display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
-.flowz-net--h { height: 1px; }
-.flowz-net--v { width: 1px; }
 
-.flowz-net--a-bus { left: 14px;  top: 382px; width: 204px; background: linear-gradient(90deg, rgba(214,163,89,.10), rgba(214,163,89,.42)); }
-.flowz-net--a-br  { left: 150px; top: 302px; height: 80px; background: linear-gradient(180deg, rgba(214,163,89,.34), rgba(214,163,89,.10)); }
+/* 铜线：一条宽而淡的底 + 一条细而亮的芯，叠出边缘光，不用 filter */
+.flowz-tr {
+  fill: none;
+  stroke: var(--fz-c);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.flowz-tr--glow { stroke-width: 4.2; opacity: .18; }
+.flowz-tr--core { stroke-width: 1.15; opacity: .82; }
 
-.flowz-net--b-bus { left: 14px;  top: 238px; width: 196px; background: linear-gradient(90deg, rgba(0,240,255,.10), rgba(0,240,255,.44)); }
-.flowz-net--b-br  { left: 206px; top: 196px; height: 42px; background: linear-gradient(180deg, rgba(0,240,255,.36), rgba(0,240,255,.10)); }
+/* ── ② 电子：外圈光晕 + 内芯，整组挂在 animateMotion 上 ── */
+.flowz-e__halo { fill: var(--fz-c); opacity: .45; }
+.flowz-e__core { fill: #ffffff; opacity: .98; }
 
-.flowz-net--c-bus { left: 14px;  top: 144px; width: 236px; background: linear-gradient(90deg, rgba(57,255,20,.10), rgba(57,255,20,.40)); }
-.flowz-net--c-br  { left: 252px; top: 60px;  height: 84px; background: linear-gradient(180deg, rgba(57,255,20,.34), rgba(57,255,20,.10)); }
-
-.flowz-net--d-bus { left: 14px;  top: 142px; width: 212px; background: linear-gradient(90deg, rgba(176,38,255,.10), rgba(176,38,255,.42)); }
-.flowz-net--d-br  { left: 228px; top: 96px;  height: 46px; background: linear-gradient(180deg, rgba(176,38,255,.34), rgba(176,38,255,.10)); }
-
-/* 过孔：铜环 + 中心孔，标出「母线在这里拐进分支」 */
+/* 过孔：铜环 + 中心孔，落在折线拐点上 */
 .flowz-via {
   position: absolute;
   width: 5px;
@@ -4903,61 +4891,14 @@ button.admin-row-main.is-pressing {
 .flowz-via--a1 { left: 150px; top: 302px; }
 .flowz-via--a2 { left: 150px; top: 382px; }
 .flowz-via--a3 { left: 218px; top: 382px; }
-.flowz-via--b1 { left: 206px; top: 196px; }
-.flowz-via--b2 { left: 206px; top: 238px; }
-.flowz-via--c1 { left: 252px; top: 60px; }
-.flowz-via--c2 { left: 252px; top: 144px; }
+.flowz-via--b1 { left: 192px; top: 196px; }
+.flowz-via--b2 { left: 192px; top: 238px; }
+.flowz-via--c1 { left: 236px; top: 84px; }
+.flowz-via--c2 { left: 236px; top: 144px; }
 .flowz-via--d1 { left: 228px; top: 96px; }
 .flowz-via--d2 { left: 228px; top: 142px; }
 
-/* ── ③ 电子：钉在母线上，只沿 +x 推进 ── */
-.flowz-electron {
-  position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  opacity: 0;
-}
-.flowz-electron--a1,
-.flowz-electron--a2 { left: 14px; top: 381px; background: #ffce8a; box-shadow: 0 0 6px rgba(255, 206, 138, .85); animation: flowz-run-a 7s linear infinite; }
-.flowz-electron--a2 { animation-delay: 3.5s; }
-.flowz-electron--b1,
-.flowz-electron--b2 { left: 14px; top: 237px; background: #00f0ff; box-shadow: 0 0 6px rgba(0, 240, 255, .85); animation: flowz-run-b 6s linear infinite; }
-.flowz-electron--b2 { animation-delay: 3s; }
-.flowz-electron--c1,
-.flowz-electron--c2 { left: 14px; top: 143px; background: #39ff14; box-shadow: 0 0 6px rgba(57, 255, 20, .8); animation: flowz-run-c 6.5s linear infinite; }
-.flowz-electron--c2 { animation-delay: 3.2s; }
-.flowz-electron--d1,
-.flowz-electron--d2 { left: 14px; top: 141px; background: #c46bff; box-shadow: 0 0 6px rgba(176, 38, 255, .85); animation: flowz-run-d 5.6s linear infinite; }
-.flowz-electron--d2 { animation-delay: 2.8s; }
-
-/* 位移量 = 母线长度，终点正好落在末端过孔上；中间无回程 */
-@keyframes flowz-run-a {
-  0%   { transform: translateX(0);      opacity: 0; }
-  10%  { opacity: .9; }
-  90%  { opacity: .9; }
-  100% { transform: translateX(204px);  opacity: 0; }
-}
-@keyframes flowz-run-b {
-  0%   { transform: translateX(0);      opacity: 0; }
-  10%  { opacity: .9; }
-  90%  { opacity: .9; }
-  100% { transform: translateX(196px);  opacity: 0; }
-}
-@keyframes flowz-run-c {
-  0%   { transform: translateX(0);      opacity: 0; }
-  10%  { opacity: .85; }
-  90%  { opacity: .85; }
-  100% { transform: translateX(236px);  opacity: 0; }
-}
-@keyframes flowz-run-d {
-  0%   { transform: translateX(0);      opacity: 0; }
-  10%  { opacity: .9; }
-  90%  { opacity: .9; }
-  100% { transform: translateX(212px);  opacity: 0; }
-}
-
-/* ── ④ 板边呼吸光晕：每格内侧窄框，渐变 + opacity，慢呼吸、相位错开 ── */
+/* ── ③ 板边呼吸光晕：每格内侧窄框，慢呼吸、相位错开 ── */
 .flowz-edge {
   position: absolute;
   inset: 3px;
@@ -4974,7 +4915,7 @@ button.admin-row-main.is-pressing {
   to   { opacity: .66; }
 }
 
-/* ── ⑤ 指示点慢闪：四枚相位错开 ── */
+/* ── ④ 指示点慢闪：四枚相位错开 ── */
 .flowz-lamp {
   position: absolute;
   width: 4px;
@@ -5022,18 +4963,16 @@ button.admin-row-main.is-pressing {
   to   { opacity: .30; }
 }
 
-/* ── 减少动态：全部 flowz 动效停止，静态走线 / 过孔 / 板边框保留 ── */
+/* ── 减少动态：静态走线 / 过孔 / 板边框保留，电子与呼吸动效停 ── */
 @media (prefers-reduced-motion: reduce) {
-  .flowz-sweep__band,
-  .flowz-electron,
+  .flowz-e,
   .flowz-edge,
   .flowz-lamp {
     animation: none;
   }
-  .flowz-sweep__band { opacity: 0; }
-  .flowz-electron   { opacity: 0; }
-  .flowz-edge       { opacity: .4; }
-  .flowz-lamp       { opacity: .35; }
+  .flowz-e { display: none; }
+  .flowz-edge { opacity: .4; }
+  .flowz-lamp { opacity: .35; }
 }
 /* ===== 集成校准层 ===== */
 /* 集成校准层：只放「跨片段对位」的微调，必须在 hwz- / stz- / flowz- 之后加载。
