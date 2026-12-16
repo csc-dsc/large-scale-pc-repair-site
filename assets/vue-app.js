@@ -2691,8 +2691,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       techNo() {
         const raw = this.technician ? this.technician.id : null;
         const digits = raw === null || raw === undefined ? '' : String(raw).replace(/\D/g, '');
-        if (!digits) return 'NO.————';
-        return 'NO.' + digits.padStart(4, '0');
+        if (!digits) return 'No.————';
+        return 'No.' + digits.padStart(4, '0');
       },
       scopeHint() {
         if (this.scopeAll) return '正在查看往期工单（全部活动）';
@@ -3454,7 +3454,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <span class="trace is-v" style="left:222px;top:64px;bottom:150px"></span>
                     <span class="silk" style="left:16px;top:344px">FY-TECH · REV.2</span>
                     <span class="silk" style="left:16px;top:360px;opacity:.6">PCB 4-LAYER · 1.6mm</span>
-                    <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN {{ techNo.replace('NO.','') }}</b><em>VOID IF BROKEN</em></span>
+                    <span class="sticker" style="left:14px;top:250px;width:168px;height:42px"><i></i><b>FY · SN {{ techNo.replace('No.','').replace('NO.','') }}</b><em>VOID IF BROKEN</em></span>
                     <div class="tech-el tech-el--club"><span class="tech-el__cap"><img class="tech-logo" src="assets/feiyang-logo.png" alt=""><span class="tech-club">飞扬俱乐部</span></span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <div class="tech-el tech-el--role"><span class="tech-el__cap">// 技 术 员</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
                     <div class="tech-el tech-el--name"><span class="tech-el__cap">{{ technician.display_name }}</span><span class="tech-el__wall is-t"></span><span class="tech-el__wall is-b"></span><span class="tech-el__wall is-l"></span><span class="tech-el__wall is-r"></span><span class="tech-el__foot"><i></i><i></i><i></i></span></div>
@@ -3465,7 +3465,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                     <span class="pad" style="left:186px;top:336px"></span>
                     <span class="pad" style="left:206px;top:336px"></span>
                     <span class="dmat" aria-hidden="true"></span>
-                    <span class="silk" style="left:64px;top:302px">SN {{ techNo.replace('NO.','') }}</span>
+                    <span class="silk" style="left:64px;top:302px">SN {{ techNo.replace('No.','').replace('NO.','') }}</span>
                     <span class="silk" style="left:64px;top:318px">{{ technician.campus || '' }}</span>
                   </div>
                   <span class="sb-w is-t"></span>
