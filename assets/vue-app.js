@@ -2647,7 +2647,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         evidenceResult: '',
         pendingStartOrder: null,
         newOrderFlash: false,
-        autoLoginBusy: false
+        autoLoginBusy: false,
+        // 技术员页默认只看当前活动的单；scopeAll 是显式往期视图（API 走 scope=all）。
+        scopeAll: false,
+        activityInfo: null
       };
     },
     computed: {
@@ -2657,11 +2660,29 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       historyOrders() {
         return this.orders.filter((order) => !['assigned', 'repairing'].includes(order.status));
       },
-      // 工牌「本场活动」信息条：技术员会话本身不带活动名，从手上的单里取一条，
-      // 没单就退回待接单池；都没有就留占位，不编造。
+      // 往期视图里没有「在修」的单，直接列全部；当前视图只列在修的，
+      // 已完成单仍旧收在下面的「历史记录」折叠块里。
+      listOrders() {
+        return this.scopeAll ? this.orders : this.activeOrders;
+      },
+      // 工牌「本场活动」信息条：以接口回传的当前活动为准，退回手上的单，都没有才是占位。
       activityName() {
+        if (this.activityInfo && this.activityInfo.name) return this.activityInfo.name;
         const order = this.orders[0] || this.pool[0] || null;
         return (order && order.activity_name) || '—';
+      },
+      scopeHint() {
+        if (this.scopeAll) return '正在查看往期工单（全部活动）';
+        if (this.activityInfo && this.activityInfo.name) {
+          return '本场活动：' + this.activityInfo.name + (this.activityInfo.activity_date ? ' · ' + this.activityInfo.activity_date : '');
+        }
+        return '系统当前未设活动，显示你名下全部工单';
+      },
+      // 空态必须点明是「本场没单」而不是没数据，否则现场会以为漏派了。
+      emptyHint() {
+        if (this.scopeAll) return '你名下没有工单记录';
+        if (this.activityInfo && this.activityInfo.name) return '本场活动「' + this.activityInfo.name + '」暂无分配给你的维修单';
+        return '暂无分配给你的维修单';
       },
       // 头像兜底：没有头像图就用姓名首字，切角框里不能空着。
       avatarInitial() {
@@ -2984,7 +3005,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       },
       async load(force = false) {
         if (!force && (this.detailOrder || document.activeElement?.closest?.('.repair-form'))) return;
-        const data = await this.runTechnicianRequest(() => api('technician.orders', null, 'GET'), {
+        const route = this.scopeAll ? 'technician.orders&scope=all' : 'technician.orders';
+        const data = await this.runTechnicianRequest(() => api(route, null, 'GET'), {
           message: '登录状态已失效，请重新进入技术员入口'
         });
         if (!data.success) {
@@ -2993,10 +3015,17 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         }
         this.orders = data.data.orders || [];
         this.pool = data.data.pool || [];
+        this.activityInfo = data.data.activity || null;
         flashOnNew(this, this.pool.map((o) => o.id), 'newOrderFlash', 5000);
         this.syncDetailOrder();
         await nextTick();
         if (this.technician) bindSignaturePads(this.$refs.techRepairModal);
+      },
+      // 当前活动 / 往期视图切换：换完立刻重拉，定时器后续按同一 scope 刷新。
+      toggleScope() {
+        this.scopeAll = !this.scopeAll;
+        this.closeOrder();
+        this.load(true);
       },
       evidenceCount(order, node) {
         return evidenceCountOf(order, node);
@@ -3144,10 +3173,14 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <p class="tech-id-card__serial">No.{{ technician.id }}</p>
           </header>
           <div class="form-actions"><button class="button" type="button" @click="openScanner">扫二维码领取工单</button></div>
+          <p class="tech-scope-line">
+            <span class="muted">{{ scopeHint }}</span>
+            <button class="button" type="button" @click="toggleScope">{{ scopeAll ? '只看本场活动' : '看往期工单' }}</button>
+          </p>
           <section class="tech-section">
-            <div class="section-head"><h2>当前维修单</h2><span class="muted">{{ activeOrders.length }} 单</span></div>
+            <div class="section-head"><h2>{{ scopeAll ? '工单记录（往期）' : '当前维修单' }}</h2><span class="muted">{{ listOrders.length }} 单</span></div>
             <div class="order-list">
-              <button class="order-item tech-order-card" v-for="order in activeOrders" :key="order.id" type="button" @click="openOrder(order)">
+              <button class="order-item tech-order-card" v-for="order in listOrders" :key="order.id" type="button" @click="openOrder(order)">
                 <span class="order-heading"><strong>{{ order.order_no }}</strong><span class="status-pill">{{ statusLabel(order.status) }}</span></span>
                 <span>{{ order.activity_name || '' }}</span>
                 <span>{{ deviceLine(order) }}</span>
@@ -3155,9 +3188,9 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                 <span>服务：{{ serviceTypes(order.service_types).join('、') || '未指定' }}</span>
                 <span>{{ order.problem_description || '' }}</span>
                 <span class="muted">开工前留证 {{ evidenceCount(order, 'pre_repair') }} · 完成留证 {{ evidenceCount(order, 'post_repair') }}</span>
-                <span class="tech-card-action">{{ order.status === 'assigned' ? '查看并开始' : '继续维修' }}</span>
+                <span class="tech-card-action">{{ scopeAll ? '查看记录' : (order.status === 'assigned' ? '查看并开始' : '继续维修') }}</span>
               </button>
-              <div v-if="!activeOrders.length" class="empty">暂无当前维修单</div>
+              <div v-if="!listOrders.length" class="empty">{{ emptyHint }}</div>
             </div>
           </section>
           <section class="tech-section">
@@ -3174,7 +3207,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <div v-if="!pool.length" class="empty">本活动暂无待接单</div>
             </div>
           </section>
-          <details class="tech-history">
+          <details class="tech-history" v-if="!scopeAll">
             <summary>历史记录 <span>{{ historyOrders.length }} 单</span></summary>
             <div class="order-list">
               <article class="order-item" v-for="order in historyOrders" :key="order.id">
@@ -3182,7 +3215,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
                 <span>{{ statusLabel(order.status) }} · {{ order.activity_name || '' }}</span>
                 <p>{{ deviceLine(order) }}</p><p>{{ techOwnerLine(order) }}</p><p>{{ order.problem_description || '' }}</p>
               </article>
-              <div v-if="!historyOrders.length" class="empty">暂无历史记录</div>
+              <div v-if="!historyOrders.length" class="empty">{{ scopeAll ? '没有往期工单记录' : '本场活动暂无已完成工单' }}</div>
             </div>
           </details>
         </section>
