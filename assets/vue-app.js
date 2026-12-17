@@ -4159,13 +4159,21 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       async uploadCover(e) {
         const file = e.target && e.target.files && e.target.files[0];
         if (!file || this.coverUploading) return;
-        const allowedTypes = ['image/jpeg', 'image/png'];
-        if (!allowedTypes.includes(file.type)) {
-          showGlobalMessage({ success: false, message: '封面仅支持 JPG/PNG 图片' });
+        const name = String(file.name || '').toLowerCase();
+        const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '';
+        const mime = String(file.type || '').toLowerCase();
+        const byExt = ['jpg', 'jpeg', 'png'].includes(ext);
+        const byMime = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png'].includes(mime);
+        if (!byExt && !byMime) {
+          const shown = mime || (ext ? '.' + ext : '未知类型');
+          showGlobalMessage({ success: false, message: `封面仅支持 JPG/PNG，当前文件是 ${shown}，请另存为 JPG 后再上传` });
+          if (e.target) e.target.value = '';
           return;
         }
         if (file.size > 5 * 1024 * 1024) {
-          showGlobalMessage({ success: false, message: '封面图片不能超过 5MB' });
+          const mb = (file.size / 1048576).toFixed(1);
+          showGlobalMessage({ success: false, message: `封面图片 ${mb}MB，超过 5MB 上限，请压缩后重试` });
+          if (e.target) e.target.value = '';
           return;
         }
         this.coverUploading = true;
@@ -4180,13 +4188,20 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           if (json && json.success) {
             showGlobalMessage({ success: true, message: '封面已更新，小程序活动页会显示' });
             await this.load();
+          } else if (res.status === 401) {
+            showGlobalMessage({ success: false, message: '登录已过期，请重新登录后再上传封面' });
+          } else if (res.status === 403) {
+            showGlobalMessage({ success: false, message: '当前账号没有上传封面的权限（需要管理员）' });
+          } else if (json && json.message) {
+            showGlobalMessage({ success: false, message: json.message });
           } else {
-            showGlobalMessage({ success: false, message: (json && json.message) || `上传失败：HTTP ${res.status}` });
+            showGlobalMessage({ success: false, message: `上传失败：HTTP ${res.status}${text ? '' : '（服务器无响应内容）'}` });
           }
         } catch (err) {
-          showGlobalMessage({ success: false, message: err && err.message ? `网络请求失败：${err.message}` : '网络请求失败' });
+          showGlobalMessage({ success: false, message: err && err.message ? `网络请求失败：${err.message}` : '网络请求失败，请检查网络或文件大小' });
         } finally {
           this.coverUploading = false;
+          if (e.target) e.target.value = '';
         }
       },
       activeFilterSummary() {
