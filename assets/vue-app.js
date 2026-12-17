@@ -4098,6 +4098,11 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       selectedActivity() {
         return this.activities.find((item) => Number(item.id) === Number(this.selectedActivityId)) || null;
       },
+      selectedActivityHasCover() {
+        const activity = this.selectedActivity;
+        if (!activity) return false;
+        return String(activity.cover_url || '').trim() !== '';
+      },
       currentActionOrder() {
         if (!this.openActionOrderId) return null;
         return this.orders.find((order) => Number(order.id) === Number(this.openActionOrderId)) || null;
@@ -4151,9 +4156,15 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
       pickCover() {
         if (this.coverUploading) return;
         const input = this.$refs.coverInput;
-        if (input) {
-          input.value = '';
+        if (!input) {
+          showGlobalMessage({ success: false, message: '文件选择器未就绪，请刷新页面后重试' });
+          return;
+        }
+        input.value = '';
+        try {
           input.click();
+        } catch (err) {
+          showGlobalMessage({ success: false, message: '当前浏览器不允许弹出文件选择，请改用电脑浏览器打开后台' });
         }
       },
       async uploadCover(e) {
@@ -4195,7 +4206,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           } else if (json && json.message) {
             showGlobalMessage({ success: false, message: json.message });
           } else {
-            showGlobalMessage({ success: false, message: `上传失败：HTTP ${res.status}${text ? '' : '（服务器无响应内容）'}` });
+            const snippet = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+            showGlobalMessage({ success: false, message: `上传失败：HTTP ${res.status}${snippet ? '：' + snippet : '（服务器无响应内容）'}` });
           }
         } catch (err) {
           showGlobalMessage({ success: false, message: err && err.message ? `网络请求失败：${err.message}` : '网络请求失败，请检查网络或文件大小' });
@@ -4512,7 +4524,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           </aside>
           <section class="admin-main">
             <section v-if="tab === 'orders'" class="admin-panel active">
-              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><button v-if="selectedActivityId && !trash" class="button" type="button" :disabled="coverUploading" @click="pickCover">{{ coverUploading ? '上传中…' : '上传封面' }}</button><input ref="coverInput" type="file" accept="image/jpeg,image/png" style="display:none" @change="uploadCover"><a v-if="selectedActivityId && !trash" class="button" :href="batchCsvHref()">导出 CSV</a><a v-if="selectedActivityId && !trash" class="button" :href="batchExportHref()">批量导出工单</a><button class="button" type="button" @click="load">刷新</button></div></div>
+              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><button v-if="selectedActivityId && !trash" class="button" type="button" :disabled="coverUploading" @click="pickCover">{{ coverUploading ? '上传中…' : (selectedActivityHasCover ? '更新封面' : '上传封面') }}</button><input ref="coverInput" type="file" accept="image/jpeg,image/png" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" @change="uploadCover"><a v-if="selectedActivityId && !trash" class="button" :href="batchCsvHref()">导出 CSV</a><a v-if="selectedActivityId && !trash" class="button" :href="batchExportHref()">批量导出工单</a><button class="button" type="button" @click="load">刷新</button></div></div>
               <div class="admin-split">
                 <section class="admin-column">
                   <div class="subhead"><h2>活动</h2></div>
