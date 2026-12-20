@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS fdx_staff_users (
   username VARCHAR(80) NOT NULL,
   display_name VARCHAR(80) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('admin','intake','dispatcher','service','viewer') NOT NULL,
+  role ENUM('admin','staff') NOT NULL,
   status ENUM('active','disabled') NOT NULL DEFAULT 'active',
   last_login_at DATETIME DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS fdx_staff_users (
 CREATE TABLE IF NOT EXISTS fdx_shift_codes (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   label VARCHAR(80) NOT NULL,
-  role ENUM('intake','dispatcher','service','viewer') NOT NULL DEFAULT 'viewer',
+  role ENUM('staff') NOT NULL DEFAULT 'staff',
   code_hash CHAR(64) NOT NULL,
   code_plain VARCHAR(80) DEFAULT NULL,
   activity_id INT UNSIGNED DEFAULT NULL,
