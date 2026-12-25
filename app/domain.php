@@ -10,14 +10,15 @@ function fdx_event(
     string $eventType,
     ?string $fromStatus = null,
     ?string $toStatus = null,
-    array $payload = []
+    array $payload = [],
+    ?int $actorUid = null
 ): void {
     $stmt = fdx_db()->prepare("
         INSERT INTO fdx_order_events (
-            order_id, actor_type, actor_id, event_type,
+            order_id, actor_type, actor_id, actor_uid, event_type,
             from_status, to_status, payload, created_at
         ) VALUES (
-            :order_id, :actor_type, :actor_id, :event_type,
+            :order_id, :actor_type, :actor_id, :actor_uid, :event_type,
             :from_status, :to_status, :payload, NOW()
         )
     ");
@@ -25,6 +26,7 @@ function fdx_event(
         ':order_id' => $orderId,
         ':actor_type' => $actorType,
         ':actor_id' => $actorId,
+        ':actor_uid' => $actorUid !== null ? $actorUid : ($actorType === 'system' ? null : fdx_actor_uid()),
         ':event_type' => $eventType,
         ':from_status' => $fromStatus,
         ':to_status' => $toStatus,
@@ -187,11 +189,26 @@ function fdx_order_select_sql(): string
 }
 
 /**
+ * 查询匹配档位（2026-12-14）。
+ *
+ *   fuzzy —— 管理员与干事：手机号、姓名可连续模糊
+ *   basic —— 其他身份：只认 4 位工单号与 11 位手机号的精确值
+ *
+ * 取舍理由：后台岗位按"报号找单"工作，模糊匹配对他们是纯风险
+ * （输错一位就捞出别人一整页），而排障、对账才需要模糊。
+ */
+function fdx_order_search_mode(string $role): string
+{
+    return in_array($role, ['admin', 'staff'], true) ? 'fuzzy' : 'basic';
+}
+
+/**
  * 工单查询条件统一构造（列表 / ZIP / CSV 共用）。
  * 返回 WHERE 片段数组；命名参数写入 $params。
  * $trash=true 时查询回收站（调用方必须先校验管理员权限）。
+ * $mode 见 fdx_order_search_mode()，默认 basic（安全侧）。
  */
-function fdx_order_query_conditions(array $query, array &$params, bool $trash = false): array
+function fdx_order_query_conditions(array $query, array &$params, bool $trash = false, string $mode = 'basic'): array
 {
     $where = [];
     $status = trim((string) ($query['status'] ?? ''));
@@ -210,24 +227,34 @@ function fdx_order_query_conditions(array $query, array &$params, bool $trash = 
         $params[':status'] = $status;
     }
 
-    $searchCondition = fdx_order_search_condition($search, $params);
+    $searchCondition = fdx_order_search_condition($search, $params, $mode);
     if ($searchCondition !== null) {
         $where[] = $searchCondition;
     }
 
     $orderNoQuery = trim((string) ($query['order_no'] ?? ''));
     if ($orderNoQuery !== '') {
-        $noEscaped = str_replace(['|', '%', '_'], ['||', '|%', '|_'], $orderNoQuery);
-        $condition = "(o.order_no = :no_exact OR o.order_no LIKE :no_prefix ESCAPE '|')";
         $params[':no_exact'] = $orderNoQuery;
-        $params[':no_prefix'] = $noEscaped . '%';
-        // 纯数字自动补零：7 / 77 / 077 都能命中 0077
-        if (preg_match('/^\d+$/', $orderNoQuery)) {
-            $condition = "(o.order_no = :no_exact OR o.order_no LIKE :no_prefix ESCAPE '|'"
-                . " OR o.order_no = LPAD(:no_pad, CHAR_LENGTH(o.order_no), '0'))";
-            $params[':no_pad'] = $orderNoQuery;
+        if ($mode === 'basic') {
+            // 非管理岗只做同值匹配：不做前缀 LIKE，避免输两位就把一整段单号捞出来
+            $condition = "o.order_no = :no_exact";
+            if (preg_match('/^\d+$/', $orderNoQuery)) {
+                $condition .= " OR o.order_no = LPAD(:no_pad, CHAR_LENGTH(o.order_no), '0')";
+                $params[':no_pad'] = $orderNoQuery;
+            }
+            $where[] = '(' . $condition . ')';
+        } else {
+            $noEscaped = str_replace(['|', '%', '_'], ['||', '|%', '|_'], $orderNoQuery);
+            $condition = "(o.order_no = :no_exact OR o.order_no LIKE :no_prefix ESCAPE '|')";
+            $params[':no_prefix'] = $noEscaped . '%';
+            // 纯数字自动补零：7 / 77 / 077 都能命中 0077
+            if (preg_match('/^\d+$/', $orderNoQuery)) {
+                $condition = "(o.order_no = :no_exact OR o.order_no LIKE :no_prefix ESCAPE '|'"
+                    . " OR o.order_no = LPAD(:no_pad, CHAR_LENGTH(o.order_no), '0'))";
+                $params[':no_pad'] = $orderNoQuery;
+            }
+            $where[] = $condition;
         }
-        $where[] = $condition;
     }
 
     $where[] = $trash ? 'o.deleted_at IS NOT NULL' : 'o.deleted_at IS NULL';
@@ -333,49 +360,55 @@ function fdx_order_is_deleted(PDO $pdo, int $orderId): bool
 }
 
 /**
- * 工单搜索条件构造（2026-11-17）
+ * 工单搜索条件构造（2026-11-17 建，2026-12-14 按岗位收窄）
+ *
+ * 口径：
+ *   4 位数字        → 工单编号（两种档位一致，前后补零都试）
+ *   11 位手机号     → 主号/备用号精确（容忍空格、短横线）
+ *   fuzzy 档（管理员 / 6 号位）→ 姓名、手机号连续子串模糊
+ *   basic 档（其他岗位）       → 其余输入一律不匹配
+ *
  * 关键点：PDO 关闭了模拟预处理，MySQL 原生预处理不允许同一个命名占位符出现多次，
- * 因此每个字段使用独立占位符（历史 bug：:q 复用 8 次导致 Invalid parameter number）。
+ * 因此每个位置使用独立占位符（历史 bug：:q 复用 8 次导致 Invalid parameter number）。
  */
-function fdx_order_search_condition(string $query, array &$params): ?string
+function fdx_order_search_condition(string $query, array &$params, string $mode = 'basic'): ?string
 {
     $query = trim($query);
     if ($query === '') {
         return null;
     }
 
-    // 转义 LIKE 元字符，避免用户输入的 % _ | 变成通配符
-    $escaped = str_replace(['|', '%', '_'], ['||', '|%', '|_'], $query);
-    $like = '%' . $escaped . '%';
+    $digitsOnly = preg_replace('/\D+/', '', $query);
 
-    $fields = [
-        'o.order_no',
-        'o.customer_name',
-        'o.customer_phone',
-        'o.customer_phone_mask',
-        'o.backup_phone',
-        'o.customer_qq',
-        'o.student_id',
-        'o.college',
-        'o.dormitory',
-        'o.device_type',
-        'o.device_model',
-        'o.problem_description',
-        'o.repair_notes',
-        'o.notes',
-        'o.existing_damage',
-        'act.name',
-        'tech.display_name',
-    ];
-
-    $parts = [];
-    foreach ($fields as $index => $field) {
-        $placeholder = ':q' . $index;
-        $parts[] = $field . ' LIKE ' . $placeholder . " ESCAPE '|'";
-        $params[$placeholder] = $like;
+    // 4 位数字 → 工单编号，两种档位同一口径
+    if (preg_match('/^\d{4}$/', $query)) {
+        $params[':q_no'] = $query;
+        $params[':q_no_pad'] = $query;
+        return "(o.order_no = :q_no OR o.order_no = LPAD(:q_no_pad, CHAR_LENGTH(o.order_no), '0'))";
     }
 
-    return '(' . implode(' OR ', $parts) . ')';
+    // 11 位手机号 → 精确匹配主号与备用号
+    if (strlen($digitsOnly) === 11 && preg_match('/^1[3-9]\d{9}$/', $digitsOnly)) {
+        $params[':q_phone'] = $digitsOnly;
+        $params[':q_phone_bak'] = $digitsOnly;
+        return '(o.customer_phone = :q_phone OR o.backup_phone = :q_phone_bak)';
+    }
+
+    if ($mode !== 'fuzzy') {
+        // 非管理岗不做模糊：这类输入一律不匹配，避免"随手输几个字"就返回整张表
+        return '1 = 0';
+    }
+
+    // 管理员 / 6 号位：只对姓名与手机号做连续子串匹配。
+    // QQ、学号、学院、宿舍、设备型号、故障描述、活动名、技术员名一律不参与（防止用 QQ 号反查人）
+    $escaped = str_replace(['|', '%', '_'], ['||', '|%', '|_'], $query);
+    $like = '%' . $escaped . '%';
+    $params[':q_name'] = $like;
+    $params[':q_phone_like'] = $like;
+    $params[':q_backup_like'] = $like;
+    return "(o.customer_name LIKE :q_name ESCAPE '|'"
+        . " OR o.customer_phone LIKE :q_phone_like ESCAPE '|'"
+        . " OR o.backup_phone LIKE :q_backup_like ESCAPE '|')";
 }
 
 /**
@@ -392,4 +425,29 @@ function fdx_order_search_rank_sql(string $query, array &$params): string
     $params[':exact_no'] = $query;
     $params[':prefix_no'] = $escaped . '%';
     return "(o.order_no = :exact_no) DESC, (o.order_no LIKE :prefix_no ESCAPE '|') DESC, ";
+}
+
+/**
+ * 管理侧敏感操作审计：导出、改密、名册变更这类不落在单张业务表上的动作。
+ * 谁、什么时候、动了什么、从哪个 IP 来，一条不落。
+ */
+function fdx_audit(string $action, string $target = '', array $detail = []): void
+{
+    try {
+        $staff = $_SESSION['staff'] ?? null;
+        $staffId = ($staff && !empty($staff['id'])) ? (int) $staff['id'] : null;
+        fdx_db()->prepare("
+            INSERT INTO fdx_admin_audit (staff_id, actor_uid, action, target, detail, ip, created_at)
+            VALUES (:sid, :uid, :a, :t, :d, :ip, NOW())
+        ")->execute([
+            ':sid' => $staffId,
+            ':uid' => fdx_actor_uid(),
+            ':a' => $action,
+            ':t' => mb_substr($target, 0, 120),
+            ':d' => $detail ? json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
+            ':ip' => (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? ''),
+        ]);
+    } catch (Throwable $e) {
+        error_log('[audit] ' . $action . ' failed: ' . $e->getMessage());
+    }
 }
