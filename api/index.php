@@ -7,6 +7,7 @@ require_once __DIR__ . '/../app/fy_passkeys.php';
 require_once __DIR__ . '/../app/domain.php';
 require_once __DIR__ . '/../app/fyauth_oidc.php';   // P3 统一身份认证（飞扬账号登录）
 require_once __DIR__ . '/../app/fusion.php';        // 大修融合扩展（2026-12-11：机主页/账号登录/留痕指纹）
+require_once __DIR__ . '/../app/iam_staff.php';     // Step 06 统一身份能力解析与在岗鉴权
 
 fdx_start_session();
 
@@ -18,12 +19,12 @@ const FDX_EVIDENCE_MAX_VIDEO_BYTES = 320 * 1024 * 1024;
 const FDX_ACTIVITY_COVER_MAX_BYTES = 5 * 1024 * 1024;
 
 const FDX_EVIDENCE_NODES = [
-    'intake' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => null, 'label' => '接机留证'],
-    'dispatch' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => ['waiting_assignment', 'assigned', 'repairing'], 'label' => '派单留证'],
+    'intake' => ['roles' => ['admin', 'duty'], 'technician' => false, 'statuses' => null, 'label' => '接机留证'],
+    'dispatch' => ['roles' => ['admin', 'duty'], 'technician' => false, 'statuses' => ['waiting_assignment', 'assigned', 'repairing'], 'label' => '派单留证'],
     'pre_repair' => ['roles' => [], 'technician' => true, 'statuses' => ['assigned', 'repairing'], 'label' => '开工前留证'],
     'post_repair' => ['roles' => [], 'technician' => true, 'statuses' => ['repairing'], 'label' => '维修完成留证'],
-    'receive' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '收机留证'],
-    'return' => ['roles' => ['admin', 'staff'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '取机留证'],
+    'receive' => ['roles' => ['admin', 'duty'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '收机留证'],
+    'return' => ['roles' => ['admin', 'duty'], 'technician' => false, 'statuses' => ['ready_for_pickup', 'notified'], 'label' => '取机留证'],
 ];
 
 $route = $_GET['route'] ?? $_POST['route'] ?? '';
@@ -33,9 +34,11 @@ try {
         'auth.me' => fdx_route_auth_me(),
         'auth.fy_start' => fdx_route_auth_fy_start(),
         'auth.fy_callback' => fdx_route_auth_fy_callback(),
+        'auth.station_checkin' => fdx_route_auth_station_checkin(),
         // 2026-12-11 后端合并：账号/值班码登录统一走 fusion 实现（留痕+设备指纹+must_change_password）
         'staff.login' => fdx_fusion_staff_login(),
         'staff.shift_login' => fdx_fusion_shift_login(),
+        'staff.auto_login' => fdx_route_staff_auto_login(),
         'staff.logout' => fdx_route_staff_logout(),
         'fusion.staff.login' => fdx_fusion_staff_login(),
         'fusion.staff.shift_login' => fdx_fusion_shift_login(),
@@ -240,6 +243,101 @@ function fdx_route_technician_login(): never
 // 2026-11-28 App 端自动绑定（用户需求）：云上飞扬 App 已登录的技术员
 // 凭主站 token 免口令建立大修技术员会话；名册未收录时按 fy_users 资料自动入册。
 // 身份判定与 technician.login/import_fy_users 一致：fy_users.role = 'technician'。
+/**
+ * Step 06：凭主 App 登录态一键建立大修 staff 会话（v9 §7.3）。
+ * - 验主站 token -> fy_users.id -> fy_identity_links -> 共享 RoleService::flags
+ * - admin 沿用 Step05 的 RoleService is_admin 口径；duty = is_staff（有 active 任职）
+ * - 带 station 时按当前活动 allow_self_checkin 开关登记 fdx_duty_sessions
+ */
+function fdx_route_staff_auto_login(): never
+{
+    fdx_require_method('POST');
+    if (!fdx_step06_enabled()) {
+        fdx_json(false, null, '一键上岗暂未启用', 503);
+    }
+    $input = fdx_input();
+    $token = trim((string) ($input['token'] ?? ''));
+    if ($token === '') {
+        $auth = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+        if (preg_match('/^Bearer\s+(.+)$/i', $auth, $m)) {
+            $token = trim($m[1]);
+        }
+    }
+    if ($token === '') {
+        fdx_json(false, null, '缺少云上飞扬登录凭据', 422);
+    }
+
+    global $pdo;
+    $pdo = fdx_db();
+    require_once __DIR__ . '/../../../utils/token.php';
+    $fyUser = verifyToken($token);
+    if (!is_array($fyUser)) {
+        fdx_json(
+            false,
+            null,
+            $fyUser === 'token_expired' ? '云上飞扬登录已过期，请重新登录' : '云上飞扬登录状态无效，请重新登录',
+            401
+        );
+    }
+
+    $identityId = fdx_iam_identity_from_fyuid((int) $fyUser['id']);
+    if ($identityId === null) {
+        fdx_json(false, null, '该账号未关联统一身份，请联系管理员', 403);
+    }
+    $flags = fdx_iam_flags($identityId);
+    $isAdmin = !empty($flags['is_admin']);
+    // v9 §7.2.2：duty 口径为 active 组织任职（含普通干事），RoleService::is_staff 仅覆盖部长/副部长
+    $isDuty = $isAdmin || !empty($flags['is_staff']) || fdx_iam_has_active_membership($identityId);
+    if (!$isDuty) {
+        fdx_json(false, null, '当前账号不具备大修现场值班或管理权限', 403);
+    }
+
+    $activity = fdx_iam_current_activity();
+    $allowSelfCheckin = $activity !== null && (int) ($activity['allow_self_checkin'] ?? 0) === 1;
+    $station = trim((string) ($input['station'] ?? ''));
+    if ($station !== '' && !in_array($station, FDX_STEP06_STATIONS, true)) {
+        fdx_json(false, null, '无效的值站位', 422);
+    }
+
+    $sessionStation = null;
+    if ($station !== '' && $allowSelfCheckin && $activity !== null) {
+        // admin 也可显式登记站位；非 admin 必须登记才能执行写操作
+        fdx_iam_upsert_duty_session($identityId, (int) $activity['id'], $station);
+        $sessionStation = $station;
+    }
+
+    $name = trim((string) ($fyUser['realname'] ?? ''));
+    if ($name === '') {
+        $name = trim((string) ($fyUser['nickname'] ?? ''));
+    }
+    if ($name === '') {
+        $name = '大修成员';
+    }
+
+    fdx_start_session();
+    unset($_SESSION['technician']);
+    $_SESSION['staff'] = [
+        'id' => (int) $fyUser['id'],
+        'username' => 'fy_' . $identityId,
+        'display_name' => $name,
+        'role' => $isAdmin ? 'admin' : 'duty',
+        'auth_type' => 'iam_auto',
+        'fy_uid' => (int) $fyUser['id'],
+        'identity_id' => $identityId,
+        'duty_gate' => null,
+        'station' => $sessionStation,
+    ];
+    fdx_fusion_login_log((int) $fyUser['id'], 'fy_' . $identityId, 'iam_auto');
+
+    fdx_json(true, [
+        'role' => $isAdmin ? 'admin' : 'duty',
+        'stations' => FDX_STEP06_STATIONS,
+        'allow_self_checkin' => $allowSelfCheckin,
+        'station' => $sessionStation,
+        'activity_id' => $activity !== null ? (int) $activity['id'] : null,
+    ], '一键上岗成功');
+}
+
 function fdx_route_technician_auto_login(): never
 {
     fdx_require_method('POST');
@@ -262,7 +360,10 @@ function fdx_route_technician_auto_login(): never
             401
         );
     }
-    if ((string) ($fyUser['role'] ?? '') !== 'technician') {
+    // Step 06：能力直查共享 RoleService（按请求校验，不依赖 fy_users.role 旧二态镜像）
+    $techIdentityId = fdx_iam_identity_from_fyuid((int) $fyUser['id']);
+    $techFlags = $techIdentityId !== null ? fdx_iam_flags($techIdentityId) : [];
+    if (empty($techFlags['is_technician'])) {
         fdx_json(false, null, '当前云上飞扬账号不是技术员，无法进入技术员工作台', 403);
     }
     $phone = preg_replace('/\D+/', '', (string) ($fyUser['phone'] ?? ''));
@@ -863,7 +964,7 @@ function fdx_route_technician_orders(): never
 
 function fdx_route_activities_list(): never
 {
-    fdx_require_staff();
+    fdx_require_staff(['admin', 'duty']);
     $stmt = fdx_db()->query("
         SELECT a.*,
                COUNT(o.id) AS order_count,
@@ -1111,7 +1212,7 @@ function fdx_route_archive_orders(): never
 function fdx_route_activities_create(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
     $input = fdx_input();
     $name = trim((string) ($input['name'] ?? ''));
     $activityDate = trim((string) ($input['activity_date'] ?? ''));
@@ -1136,7 +1237,7 @@ function fdx_route_activities_create(): never
 function fdx_route_activities_set_current(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
     $input = fdx_input();
     $activityId = (int) ($input['activity_id'] ?? 0);
     if ($activityId <= 0) {
@@ -1172,7 +1273,7 @@ function fdx_route_activities_set_current(): never
 function fdx_route_activities_clear_current(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
 
     $locked = fdx_locked_activity(fdx_db());
     if ($locked !== null) {
@@ -1190,7 +1291,7 @@ function fdx_route_activities_clear_current(): never
 function fdx_route_activities_set_lock(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
     $input = fdx_input();
     $activityId = (int) ($input['activity_id'] ?? 0);
     $locked = fdx_json_bool(fdx_input_value($input, 'locked', 'is_locked'));
@@ -1213,7 +1314,7 @@ function fdx_route_activities_set_lock(): never
 
 function fdx_route_shift_codes_list(): never
 {
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
     $stmt = fdx_db()->query("
         SELECT sc.id, sc.label, sc.role, sc.code_plain, sc.status, sc.expires_at,
                sc.use_count, sc.last_used_at, sc.created_at,
@@ -1229,7 +1330,7 @@ function fdx_route_shift_codes_list(): never
 function fdx_route_shift_codes_create(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin']);
     $input = fdx_input();
     $label = trim((string) ($input['label'] ?? ''));
     $code = trim((string) ($input['code'] ?? ''));
@@ -1306,7 +1407,7 @@ function fdx_route_shift_codes_create(): never
 function fdx_route_shift_codes_disable(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
     $input = fdx_input();
     $id = (int) ($input['id'] ?? 0);
     if ($id <= 0) {
@@ -1324,7 +1425,7 @@ function fdx_route_shift_codes_disable(): never
 
 function fdx_route_technicians_list(): never
 {
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
     $stmt = fdx_db()->query("
         SELECT t.*,
                COUNT(a.id) AS active_orders,
@@ -1341,7 +1442,7 @@ function fdx_route_technicians_list(): never
 function fdx_route_technicians_create(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin']);
     $input = fdx_input();
     $name = trim((string) ($input['display_name'] ?? ''));
     if ($name === '') {
@@ -1412,7 +1513,7 @@ function fdx_route_technicians_create(): never
 function fdx_route_technicians_import_fy_users(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin']);
 
     $pdo = fdx_db();
     $users = $pdo->query("
@@ -1477,7 +1578,7 @@ function fdx_route_technicians_import_fy_users(): never
 function fdx_route_technicians_bind_token(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin']);
     $input = fdx_input();
     $technicianId = (int) ($input['technician_id'] ?? 0);
     if ($technicianId <= 0) {
@@ -1512,7 +1613,7 @@ function fdx_route_technicians_bind_token(): never
 
 function fdx_route_orders_list(): never
 {
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty']);
     $status = trim((string) ($_GET['status'] ?? ''));
     $activityId = (int) ($_GET['activity_id'] ?? 0);
     $query = trim((string) ($_GET['q'] ?? ''));
@@ -1583,6 +1684,8 @@ function fdx_route_orders_customer_lookup(): never
     $tech = fdx_current_technician();
     $scope = '';
     if (!empty($staff['id'])) {
+        // Step 06：staff 会话按手机号查全量客户工单属 PII 面，须满足三档只读门禁
+        fdx_require_staff(['admin', 'duty']);
         $scope = 'staff';
     } elseif (!empty($tech['id'])) {
         $scope = 'tech';
@@ -1684,7 +1787,7 @@ function fdx_route_orders_customer_lookup(): never
 function fdx_route_orders_detail(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff();
+    fdx_require_staff(['admin', 'duty']);
 
     $orderId = (int) ($_GET['id'] ?? $_GET['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -1783,7 +1886,7 @@ function fdx_order_detail_payload(int $orderId): array
 function fdx_route_orders_export(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
 
     $orderId = (int) ($_GET['order_id'] ?? $_GET['id'] ?? 0);
     $orderIds = $orderId > 0 ? [$orderId] : fdx_export_order_ids_from_query();
@@ -1822,7 +1925,7 @@ function fdx_route_orders_export(): never
 function fdx_route_orders_tech_stats(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff();
+    fdx_require_staff(['admin', 'duty']);
 
     $activityId = (int) ($_GET['activity_id'] ?? 0);
     $start = trim((string) ($_GET['start'] ?? ''));
@@ -1934,7 +2037,7 @@ function fdx_route_orders_tech_stats(): never
 function fdx_route_orders_export_csv(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
 
     fdx_audit('orders.export_csv', 'filter', [
         'status' => trim((string) ($_GET['status'] ?? '')),
@@ -2388,7 +2491,7 @@ function fdx_render_export_sms(array $smsLogs): string
 function fdx_route_orders_next_number(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff();
+    fdx_require_staff(['admin', 'duty']);
 
     $stationNo = fdx_station_from_input($_GET['station_no'] ?? $_GET['position'] ?? null);
     $pdo = fdx_db();
@@ -2515,7 +2618,7 @@ function fdx_normalize_service_types(array $input): ?array
 function fdx_route_orders_create(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.create');
     $input = fdx_input();
 
     $required = [
@@ -2658,7 +2761,7 @@ function fdx_route_orders_create(): never
 function fdx_route_orders_update(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.update');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2788,7 +2891,7 @@ function fdx_route_orders_update(): never
 function fdx_route_orders_cancel(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.cancel');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2875,7 +2978,7 @@ function fdx_count_order_evidence(PDO $pdo, int $orderId): int
 function fdx_route_orders_delete(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin']);
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2924,7 +3027,7 @@ function fdx_route_orders_delete(): never
 function fdx_route_orders_restore(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin']);
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     if ($orderId <= 0) {
@@ -2973,7 +3076,7 @@ function fdx_route_orders_restore(): never
 function fdx_route_orders_purge(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin']);
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? $input['id'] ?? 0);
     $confirmNo = trim((string) ($input['order_no'] ?? ''));
@@ -3035,7 +3138,7 @@ function fdx_route_orders_purge(): never
 function fdx_route_orders_deletions(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff();
+    fdx_require_staff(['admin']);
     $limit = min(200, max(1, (int) ($_GET['limit'] ?? 100)));
     $stmt = fdx_db()->prepare("
         SELECT *
@@ -3050,7 +3153,7 @@ function fdx_route_orders_deletions(): never
 function fdx_route_orders_assign(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.assign');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $technicianId = (int) ($input['technician_id'] ?? 0);
@@ -3109,7 +3212,7 @@ function fdx_route_orders_assign(): never
 function fdx_route_orders_claim_link(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.claim_link');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3316,7 +3419,7 @@ function fdx_route_orders_submit_repair(): never
 function fdx_route_orders_staff_complete_repair(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.staff_complete_repair');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $diagnosis = trim((string) ($input['diagnosis'] ?? ''));
@@ -3399,7 +3502,7 @@ function fdx_pickup_notice_payload(array $order): array
 function fdx_route_orders_sms_notice(): never
 {
     fdx_require_method('POST');
-    fdx_require_staff();
+    fdx_require_staff(['admin', 'duty'], 'orders.sms_notice');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3427,7 +3530,7 @@ function fdx_route_orders_sms_notice(): never
 function fdx_route_orders_sms_confirm(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.sms_confirm');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3479,7 +3582,7 @@ function fdx_route_orders_sms_confirm(): never
 function fdx_route_orders_pickup(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'orders.pickup');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $signature = trim((string) ($input['customer_signature'] ?? ''));
@@ -3489,11 +3592,31 @@ function fdx_route_orders_pickup(): never
     if ($signature === '') {
         fdx_json(false, null, '机主取机签字不能为空', 422);
     }
+    // Step 06：禁止仅凭自增 order_id 核销，必须提供机主一次性取机口令
+    $pickupCode = trim((string) ($input['pickup_code'] ?? ''));
 
     $pdo = fdx_db();
     $pdo->beginTransaction();
     try {
         $order = fdx_find_order_for_update($pdo, $orderId);
+        if (fdx_step06_enabled()) {
+            if ($pickupCode === '') {
+                throw new RuntimeException('请核验机主取机口令后再办理取机', 422);
+            }
+            $ticketStmt = $pdo->prepare(
+                'SELECT id FROM fdx_pickup_tickets
+                 WHERE order_id = :oid AND passcode_hash = :hash
+                   AND used_at IS NULL AND expires_at > NOW()
+                 ORDER BY id DESC LIMIT 1 FOR UPDATE'
+            );
+            $ticketStmt->execute([':oid' => $orderId, ':hash' => hash('sha256', $pickupCode)]);
+            $ticketId = $ticketStmt->fetchColumn();
+            if ($ticketId === false) {
+                throw new RuntimeException('机主取机口令无效、已使用或已过期', 422);
+            }
+            $pdo->prepare('UPDATE fdx_pickup_tickets SET used_at = NOW() WHERE id = :id')
+                ->execute([':id' => (int) $ticketId]);
+        }
         if (!in_array($order['status'], ['ready_for_pickup', 'notified'], true)) {
             throw new RuntimeException('只有待通知或待取机订单可以办理取机');
         }
@@ -3545,7 +3668,7 @@ function fdx_route_orders_pickup(): never
 function fdx_route_pickup_ticket(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'pickup.ticket');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     if ($orderId <= 0) {
@@ -3922,7 +4045,7 @@ function fdx_route_pickup_sign(): never
 function fdx_route_pickup_review(): never
 {
     fdx_require_method('POST');
-    $staff = fdx_require_staff();
+    $staff = fdx_require_staff(['admin', 'duty'], 'pickup.review');
     $input = fdx_input();
     $orderId = (int) ($input['order_id'] ?? 0);
     $decision = trim((string) ($input['decision'] ?? ''));
@@ -3962,7 +4085,7 @@ function fdx_route_pickup_review(): never
 function fdx_route_pickup_reviews(): never
 {
     fdx_require_method('GET');
-    fdx_require_staff();
+    fdx_require_staff(['admin', 'duty']);
     $limit = (int) ($_GET['limit'] ?? 40);
     $limit = max(1, min($limit, 120));
     $pdo = fdx_db();
@@ -4051,7 +4174,7 @@ function fdx_route_pickup_reviews(): never
 
 function fdx_route_dashboard_stats(): never
 {
-    fdx_require_staff();
+    fdx_require_staff(['admin', 'duty']);
     $activityStmt = fdx_db()->query("
         SELECT id, name, activity_date, location, status
         FROM fdx_activities
@@ -4345,7 +4468,7 @@ function fdx_route_orders_upload_evidence(): never
         $actorType = 'technician';
         $actorId = (int) $technician['id'];
     } else {
-        $staff = fdx_require_staff($nodeConfig['roles']);
+        $staff = fdx_require_staff($nodeConfig['roles'], 'orders.upload_evidence');
         $technician = null;
         $actorType = 'staff';
         $actorId = fdx_staff_actor_id($staff) ?? 0;
@@ -4470,6 +4593,10 @@ function fdx_route_evidence_view(): never
     $technician = fdx_current_technician();
     if (!$staff && !$technician) {
         fdx_json(false, null, '请先登录', 401);
+    }
+    if ($staff) {
+        // Step 06：staff 会话查看留证须满足三档只读门禁
+        fdx_require_staff(['admin', 'duty']);
     }
 
     $stmt = fdx_db()->prepare('

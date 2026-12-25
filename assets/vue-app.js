@@ -806,7 +806,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         go('/cloud-login', true);
         return;
       }
-      if ((current.role || '') === 'admin' || current.duty_gate) {
+      if ((current.role || '') === 'admin' || current.duty_gate || current.iam_checkin) {
         go(this.next || '/workbench', true);
       }
     },
@@ -5142,7 +5142,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             go('/cloud-login', true);
             return;
           }
-          if ((dutyStaff.role || '') === 'admin' || dutyStaff.duty_gate) {
+          if ((dutyStaff.role || '') === 'admin' || dutyStaff.duty_gate || dutyStaff.iam_checkin) {
             go(this.route.params.next || '/workbench', true);
           }
           return;
@@ -5158,7 +5158,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (staffPages.includes(this.route.page)
           && this.auth.staff
           && (this.auth.staff.role || '') !== 'admin'
-          && !this.auth.staff.duty_gate) {
+          && !this.auth.staff.duty_gate && !this.auth.staff.iam_checkin) {
           const currentPath = (window.location.hash || '').replace(/^#/, '');
           go('/duty?next=' + encodeURIComponent(currentPath), true);
           return;

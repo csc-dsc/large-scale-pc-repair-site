@@ -59,7 +59,7 @@ function fdx_start_session(): void
         'domain' => '',
         'secure' => $secure,
         'httponly' => true,
-        'samesite' => 'Lax',
+        'samesite' => 'None',
     ]);
     session_start();
 }
@@ -72,7 +72,7 @@ function fdx_cookie_options(int $expires = 0): array
         'domain' => '',
         'secure' => (bool) fdx_config('security.cookie_secure', true),
         'httponly' => true,
-        'samesite' => 'Lax',
+        'samesite' => 'None',
     ];
 }
 
@@ -309,6 +309,45 @@ function fdx_restore_technician_session_from_cookie(): ?array
     return $_SESSION['technician'];
 }
 
+/**
+ * 2026-12-14 新增：当前操作者的主站账号 uid。
+ * 扫码登录把它写进 session（staff.fy_uid / technician.uid）；账号口令和值班码登录没有主站身份，返回 null。
+ * 技术员 session 里只有 technicians.id 时，按 source_user_id 反查一次并缓存进 session。
+ */
+function fdx_actor_uid(): ?int
+{
+    $staff = $_SESSION['staff'] ?? null;
+    if (is_array($staff) && (int) ($staff['fy_uid'] ?? 0) > 0) {
+        return (int) $staff['fy_uid'];
+    }
+
+    $technician = $_SESSION['technician'] ?? null;
+    if (is_array($technician)) {
+        if ((int) ($technician['uid'] ?? 0) > 0) {
+            return (int) $technician['uid'];
+        }
+        $technicianId = (int) ($technician['id'] ?? 0);
+        if ($technicianId > 0) {
+            try {
+                $stmt = fdx_db()->prepare(
+                    "SELECT source_user_id FROM fdx_technicians
+                     WHERE id = :id AND source_table = 'fy_users' LIMIT 1"
+                );
+                $stmt->execute([':id' => $technicianId]);
+                $uid = (int) $stmt->fetchColumn();
+                if ($uid > 0) {
+                    $_SESSION['technician']['uid'] = $uid;
+                    return $uid;
+                }
+            } catch (Throwable $e) {
+                error_log('[actor_uid] technician lookup failed');
+            }
+        }
+    }
+
+    return null;
+}
+
 function fdx_db(): PDO
 {
     static $pdo = null;
@@ -368,6 +407,43 @@ function fdx_current_staff(): ?array
     return $_SESSION['staff'] ?? null;
 }
 
+/**
+ * 同一个人既在 fdx_staff_users 里（角色 admin 等）、又在 fdx_technicians 名册里时，
+ * 按 fdx_staff_identity 的多行映射（同一 staff_id 可同时挂主站 admin uid 与技术员 uid）
+ * 找到他的技术员记录。查不到返回 null。
+ *
+ * 2026-12-14：这条链路是为了让「管理员本人就是技术员」的人用自己的工号接单、开工、完工，
+ * 而不是被降级成只读预览。身份来自会话里的 staff.id，不信任前端传入。
+ */
+function fdx_technician_for_staff(int $staffId): ?array
+{
+    static $cache = [];
+    if ($staffId <= 0) {
+        return null;
+    }
+    if (array_key_exists($staffId, $cache)) {
+        return $cache[$staffId];
+    }
+
+    $stmt = fdx_db()->prepare("
+        SELECT t.*
+        FROM fdx_staff_identity i
+        INNER JOIN fdx_technicians t
+            ON t.source_table = 'fy_users' AND t.source_user_id = i.user_uid
+        WHERE i.staff_id = :sid
+          AND t.status = 'active'
+        ORDER BY t.id ASC
+        LIMIT 1
+    ");
+    $stmt->execute([':sid' => $staffId]);
+    $technician = $stmt->fetch();
+    if (!is_array($technician)) {
+        $technician = null;
+    }
+
+    return $cache[$staffId] = $technician;
+}
+
 function fdx_current_technician(): ?array
 {
     fdx_start_session();
@@ -377,20 +453,88 @@ function fdx_current_technician(): ?array
         return $technician;
     }
 
-    return fdx_restore_technician_session_from_cookie();
+    $restored = fdx_restore_technician_session_from_cookie();
+    if (is_array($restored)) {
+        return $restored;
+    }
+
+    // 管理员本人就是技术员：staff 会话是 admin 时桥接到他名册里的技术员身份。
+    // 只在内存里返回，不落 session —— 否则管理员退出登录后技术员身份会残留在会话里。
+    $staff = $_SESSION['staff'] ?? null;
+    if (is_array($staff) && ($staff['role'] ?? '') === 'admin') {
+        return fdx_technician_for_staff((int) ($staff['id'] ?? 0));
+    }
+
+    return null;
 }
 
-function fdx_require_staff(array $roles = []): array
+function fdx_require_staff(array $roles = [], string $route = ''): array
 {
+    require_once __DIR__ . '/iam_staff.php';
     $staff = fdx_current_staff();
     if (!$staff) {
         fdx_json(false, null, '请先登录', 401);
     }
 
-    if ($roles && !in_array($staff['role'] ?? '', $roles, true)) {
-        fdx_json(false, null, '没有权限执行该操作', 403);
+    $role = strtolower((string) ($staff['role'] ?? ''));
+
+    // 旧口径回退：step06.enabled=false 时完全沿用值班码 duty_gate 门禁
+    if (!fdx_step06_enabled()) {
+        if ($role !== 'admin') {
+            $gate = $staff['duty_gate'] ?? null;
+            if (!is_array($gate)) {
+                fdx_json(false, ['need_duty_code' => true], '请先验证本场活动值班码', 428);
+            }
+            $gateExpiresAt = (int) ($gate['expires_at'] ?? 0);
+            if ($gateExpiresAt > 0 && time() >= $gateExpiresAt) {
+                unset($_SESSION['staff']);
+                fdx_json(false, ['duty_expired' => true], '值班码已失效，请重新验证本场活动值班码', 401);
+            }
+        }
+        if ($roles && !in_array($role, $roles, true)) {
+            fdx_json(false, null, '没有权限执行该操作', 403);
+        }
+        return $staff;
     }
 
+    // Step 06 三档矩阵：旧 staff 会话归一化为 duty，备流入参同时兼容 staff/duty
+    $effectiveRole = ($role === 'staff') ? 'duty' : $role;
+    if ($roles) {
+        $allowed = [];
+        foreach ($roles as $r) {
+            $r = strtolower((string) $r);
+            $allowed[] = $r;
+            if ($r === 'duty') {
+                $allowed[] = 'staff';
+            }
+        }
+        if (!in_array($effectiveRole, $allowed, true)) {
+            fdx_json(false, null, '没有权限执行该操作', 403);
+        }
+    }
+
+    // admin 后台兜底处置豁免站位限制
+    if ($effectiveRole === 'admin') {
+        return $staff;
+    }
+
+    // 非 admin：旧值班码门禁仍兼容（应急/存量 2.0.1），过期则清会话
+    $gate = $staff['duty_gate'] ?? null;
+    if (is_array($gate)) {
+        $gateExpiresAt = (int) ($gate['expires_at'] ?? 0);
+        if ($gateExpiresAt > 0 && time() >= $gateExpiresAt) {
+            unset($_SESSION['staff']);
+            fdx_json(false, ['duty_expired' => true], '值班码已失效，请重新验证本场活动值班码', 401);
+        }
+        return $staff;
+    }
+
+    // IAM 在岗硬鉴权：当前 active 活动 allow_self_checkin=1 + fdx_duty_sessions 有效且站位匹配
+    $identityId = (int) ($staff['identity_id'] ?? 0);
+    $station = $route !== '' ? fdx_iam_route_station($route) : null;
+    if ($identityId <= 0 || !fdx_iam_duty_session_active($identityId, $station)) {
+        fdx_json(false, ['need_duty_checkin' => true], '请先选择值班位上岗', 428);
+    }
     return $staff;
 }
 
