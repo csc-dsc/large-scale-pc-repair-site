@@ -6,6 +6,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../app/bootstrap.php';
+require_once __DIR__ . '/../app/iam_staff.php'; // Step 06 能力判定（fdx_step06_enabled 等），与 api/index.php 加载链对齐
 require_once __DIR__ . '/../app/fyauth_oidc.php';
 // 角色裁决与扫码 SSO 共用同一处（fdx_fusion_resolve_role），不在这里另写一套表查询
 require_once __DIR__ . '/../app/fusion.php';
