@@ -193,7 +193,7 @@ function fdx_route_auth_fy_callback(): never
             }
             $activity = fdx_iam_current_activity();
             $allowSelfCheckin = $activity !== null && (int) ($activity['allow_self_checkin'] ?? 0) === 1;
-            unset($_SESSION['technician'], $_SESSION['duty_hint'], $_SESSION['owner']);
+            unset($_SESSION['duty_hint'], $_SESSION['owner']);
             // 与 App staff.auto_login 同口径：role=admin|duty，duty_gate 恒为 null，
             // 写操作鉴权一律走 fdx_duty_sessions；iam_checkin 仅告知前端勿再引导旧值班码页。
             $_SESSION['staff'] = [
@@ -208,6 +208,32 @@ function fdx_route_auth_fy_callback(): never
                 'station' => null,
                 'iam_checkin' => true,
             ];
+            // 2026-12-26：v9 §3「技术员资格长期有效、与职务正交」，同一人可既是 staff(admin/duty)
+            // 又是在册技术员。按身份补发本人技术员会话，与 staff 并存，不再无条件 unset。
+            // 安全边界不变：Step 06 站位硬鉴权只看 staff，admin 豁免；切号清会话仍由 v9 §7.3.2 负责。
+            if (!empty($flags['is_technician']) && $identityId !== null) {
+                $techStmt = $pdo->prepare(
+                    "SELECT id, display_name, phone, campus FROM fdx_technicians
+                     WHERE identity_id = :iid AND status = 'active' LIMIT 1"
+                );
+                $techStmt->execute([':iid' => $identityId]);
+                $tech = $techStmt->fetch();
+                if (is_array($tech)) {
+                    $_SESSION['wechat'] = ['appid' => 'fy-oidc', 'openid' => 'fy:' . $uid, 'unionid' => null];
+                    $_SESSION['technician'] = [
+                        'id' => (int) $tech['id'],
+                        'uid' => $uid,
+                        'display_name' => (string) $tech['display_name'],
+                        'phone' => (string) $tech['phone'],
+                        'campus' => $tech['campus'],
+                    ];
+                    fdx_issue_technician_cookie($_SESSION['technician'], $_SESSION['wechat']);
+                } else {
+                    unset($_SESSION['technician']);
+                }
+            } else {
+                unset($_SESSION['technician']);
+            }
             fdx_fusion_login_log($uid, 'fy_' . $identityId, 'fy_oidc_iam');
             if ($allowSelfCheckin) {
                 header('Location: ' . fdx_public_base_url() . '/auth/station_select.php', true, 302);
