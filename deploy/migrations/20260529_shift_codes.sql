@@ -1,4 +1,4 @@
--- 飞扬大修现场值班码
+-- 飞大修现场值班码
 -- 只新增 fdx_shift_codes，不修改旧系统表。
 
 CREATE TABLE IF NOT EXISTS fdx_shift_codes (

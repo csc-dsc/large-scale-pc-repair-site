@@ -1,4 +1,4 @@
--- 订单录入幂等提交标识，只修改飞扬大修新系统表。
+-- 订单录入幂等提交标识，只修改飞大修新系统表。
 
 SET @fdx_has_intake_token_column := (
   SELECT COUNT(1)
