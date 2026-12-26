@@ -239,7 +239,7 @@ function fdx_route_auth_fy_callback(): never
                 header('Location: ' . fdx_public_base_url() . '/auth/station_select.php', true, 302);
                 exit;
             }
-            header('Location: ' . fdx_public_base_url() . '/index.html#' . ($isAdmin ? '/admin/orders' : '/workbench'), true, 302);
+            header('Location: ' . fdx_public_base_url() . '/index.html#/hub', true, 302);
             exit;
         }
 
@@ -313,7 +313,7 @@ function fdx_route_auth_fy_callback(): never
         $_SESSION['tech_login_fails'] = ['count' => 0, 'locked_until' => 0];
         fdx_issue_technician_cookie($_SESSION['technician'], $_SESSION['wechat']);
         fdx_fusion_login_log(null, 'tech:' . (int) $tech['id'], 'fy_oidc');
-        $landing = '/tech';
+        $landing = '/hub';
     } elseif ($who['kind'] === 'duty') {
         // 干事共用账号还有第二因子（当日值班码）。callback 是 302 链，做不了二次 POST，
         // 所以不在这里建会话，回登录页要求用二维码完成「扫码 + 值班码」两步。
@@ -362,6 +362,6 @@ function fdx_route_auth_station_checkin(): never
     $_SESSION['staff']['iam_checkin'] = true;
     fdx_json(true, [
         'station' => $station,
-        'landing' => (($staff['role'] ?? '') === 'admin') ? '/admin/orders' : '/workbench',
+        'landing' => '/hub',
     ], '上岗成功');
 }

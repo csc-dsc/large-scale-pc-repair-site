@@ -313,20 +313,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     } catch (err) {}
   }
 
-  // 2026-12-15 落点规则：只有 role=admin 进四入口主页面 #/hub。
-  // 其余账号按实际身份直接落自己的页面，页面顶栏再用「切换身份」去别的页面。
-  // 技术员与干事互不越界——没有干事 role 的账号不会拿到干事入口。
+  // 2026-12-26 落点规则：持 staff / technician 等大修身份一律落 #/hub，
+  // hub 按 reachablePages 的顺序只显示本人持有的入口；纯机主仍直接进机主服务页 #/owner。
   function landingFor(auth) {
-    const staff = auth && auth.staff ? auth.staff : null;
-    const tech = auth && auth.technician ? auth.technician : null;
-    if (staff) {
-      const role = staff.role || '';
-      if (role === 'admin') return '/hub';
-      if (['staff', 'duty'].includes(role)) return staff.duty_gate ? '/workbench' : '/duty';
-      if (tech) return '/tech';
-      return '/owner';
-    }
-    if (tech) return '/tech';
+    if (auth && (auth.staff || auth.technician)) return '/hub';
     // 机主只读身份：登录后落机主服务页（这一条必须在匿名兜底之前，否则机主会被送回登录页）
     if (auth && auth.owner) return '/owner';
     // 未登录（匿名）一律回强制登录页：机主在小程序注册后同样有登录态，网页端先登录再进
@@ -1214,7 +1204,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   // 同一 staff 可以同时是管理员 / 技术员 / 干事 / 机主，四个入口共用同一个账号指纹，
   // 活动与工单不因切换身份重复计数。
   const HubPage = {
-    props: ['staff', 'roleLabel', 'technician'],
+    props: ['staff', 'roleLabel', 'technician', 'owner'],
     data() {
       return {
         activity: null,
@@ -1235,10 +1225,13 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (!this.activity) return '未设置当前活动';
         return [this.activity.name, this.activity.activity_date, this.activity.location].filter(Boolean).join(' · ');
       },
+      displayName() {
+        return this.staff?.display_name || this.technician?.display_name || this.owner?.display_name || '飞扬同学';
+      },
       identityLine() {
         // 技术员编号不再挂在顶栏小字上：编号是工牌卡面最底下那一行（见 TechPage 的 tech-plate 编号层），
         // 顶栏只留姓名与岗位，导航条保持干净。
-        const parts = [this.staff?.display_name || ''];
+        const parts = [this.displayName];
         if (this.roleLabel) parts.push(this.roleLabel);
         return parts.filter(Boolean).join(' · ');
       }
@@ -1278,7 +1271,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         <section class="hero">
           <p class="brand-line">FEIYANG CLUB · MAINTENANCE SYSTEM</p>
           <p class="eyebrow">// FEIYANG · 大修主页面</p>
-          <h1>{{ staff.display_name }}</h1>
+          <h1>{{ displayName }}</h1>
           <div class="ops-meta">{{ activityLine }}</div>
           <p class="lead">四个入口对应四类身份。账号持有哪几类，就出现哪几个入口。</p>
           <div class="entry-grid">
@@ -1307,7 +1300,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <span class="entry-arrow">→</span>
             </a>
           </div>
-          <p class="app-note">四个入口共用同一个账号指纹（staff #{{ staff.id }}），活动与工单只记录一次，不因切换身份重复计数。机主进度查询走 <a href="#/query">#/query</a>。</p>
+          <p class="app-note" v-if="staff">四个入口共用同一个账号指纹（staff #{{ staff.id }}），活动与工单只记录一次，不因切换身份重复计数。机主进度查询走 <a href="#/query">#/query</a>。</p>
+          <p class="app-note" v-else>按账号持有的身份显示对应入口，机主进度查询走 <a href="#/query">#/query</a>。</p>
         </section>
       </main>
     `
@@ -5041,7 +5035,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           return {
             staff,
             roleLabel: roleLabelFor(staff),
-            technician: this.auth.technician
+            technician: this.auth.technician,
+            owner: this.auth.owner
           };
         }
         if (this.route.page === 'tech') {
@@ -5147,7 +5142,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           }
           return;
         }
-        const staffPages = ['hub', 'workbench', 'intake', 'dispatch', 'service'];
+        const staffPages = ['workbench', 'intake', 'dispatch', 'service'];
         if (staffPages.includes(this.route.page) && !this.auth.staff) {
           go('/cloud-login', true);
           return;
@@ -5163,11 +5158,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           go('/duty?next=' + encodeURIComponent(currentPath), true);
           return;
         }
-        // 主页面只给 admin；其他身份进来直接送回自己的页面
-        if (this.route.page === 'hub' && (this.auth.staff?.role || '') !== 'admin') {
-          go(landingFor(this.auth), true);
-          return;
-        }
+        // hub 对任何已登录身份开放；显示的入口由 reachablePages 按真实身份控制。
         if (this.route.page === 'admin' && !this.auth.staff) {
           go('/cloud-login', true);
           return;

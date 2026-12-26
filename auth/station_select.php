@@ -12,7 +12,7 @@ if (!is_array($staff) || (int) ($staff['identity_id'] ?? 0) <= 0) {
 }
 $activity = fdx_step06_enabled() ? fdx_iam_current_activity() : null;
 if ($activity === null || (int) ($activity['allow_self_checkin'] ?? 0) !== 1) {
-    $landing = (($staff['role'] ?? '') === 'admin') ? '/admin/orders' : '/workbench';
+    $landing = '/hub';
     header('Location: ../index.html#' . $landing, true, 302);
     exit;
 }
@@ -135,7 +135,7 @@ $stations = [
       body: 'station=' + encodeURIComponent(picked)
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.success) {
-        location.replace('../index.html#' + (d.data && d.data.landing ? d.data.landing : '/workbench'));
+        location.replace('../index.html#' + (d.data && d.data.landing ? d.data.landing : '/hub'));
       } else {
         err.textContent = (d && d.message) ? d.message : '上岗失败，请重试';
         go.disabled = false;
