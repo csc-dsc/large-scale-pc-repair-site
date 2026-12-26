@@ -1,7 +1,7 @@
 (function () {
   const boot = window.FDX_BOOT || {};
   const { createApp, nextTick } = Vue;
-  const APP_BASE = String(boot.base || '/public/newrepair').replace(/\/+$/, '');
+  const APP_BASE = String(boot.base || '/').replace(/\/+$/, '');
 
   const routeMap = {
     '': 'home',
@@ -2582,7 +2582,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <div ref="pickupTicketQr" class="fyx-qr" style="width:240px;height:240px;margin:8px auto 16px;"></div>
             <p>机主本人扫码确认，代取请报口令：{{ pickupTicket.passcode }}</p>
             <p><button class="fyx-btn" @click="copyPickupToken">复制二维码内容</button></p>
-            <p>把口令当面告诉机主，让机主用<strong>自己的手机</strong>打开 <code>focapp.feiyang.ac.cn/public/newrepair/index.html#/pickup</code>，填工单编号、开单手机号和这个口令后手写签名。</p>
+            <p>把口令当面告诉机主，让机主用<strong>自己的手机</strong>打开 <code>focapp.feiyang.ac.cn/#/pickup</code>，填工单编号、开单手机号和这个口令后手写签名。</p>
             <p class="notice warn">口令只能用一次，30 分钟内有效。机主签完这单会自动变成已完成，等你复核。</p>
             <div class="form-actions">
               <button class="button" type="button" @click="pickupTicket = null">知道了</button>

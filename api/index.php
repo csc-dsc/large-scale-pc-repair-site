@@ -492,7 +492,7 @@ function fdx_public_base_url(): string
 
     $host = $_SERVER['HTTP_HOST'] ?? 'focapp.feiyang.ac.cn';
     $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    return "{$scheme}://{$host}/public/newrepair";
+    return "{$scheme}://{$host}";
 }
 
 function fdx_tech_landing_url(?string $claim = null): string
@@ -1037,7 +1037,7 @@ function fdx_route_archive_activities(): never
 
 /**
  * 封面相对路径转当前请求 scheme+host 的绝对 https URL。
- * 相对路径形如 /public/newrepair/uploads/covers/xxx.jpg；空串原样返回。
+ * 相对路径形如 /uploads/covers/xxx.jpg；空串原样返回。
  */
 function fdx_activity_cover_absolute_url(string $relative): string
 {
@@ -1125,7 +1125,7 @@ function fdx_route_activity_cover_upload(): never
     }
     @chmod($targetPath, 0644);
 
-    $relativePath = '/public/newrepair/uploads/covers/' . $fileName;
+    $relativePath = '/uploads/covers/' . $fileName;
 
     // 清理本活动旧封面：只删 covers 目录内、文件名匹配规范的文件，杜绝路径穿越。
     $oldCover = (string) ($activity['cover_url'] ?? '');
@@ -3488,7 +3488,7 @@ function fdx_pickup_notice_payload(array $order): array
     }
 
     $content = "【飞扬俱乐部】您好{$order['customer_name']}，您的设备（订单号：{$order['order_no']}）已维修完成，请及时到现场取回。如有疑问请联系我们。";
-    $messageBase = rtrim(dirname(fdx_public_base_url()), '/') . '/message/repairdone';
+    $messageBase = rtrim(fdx_public_base_url(), '/') . '/public/message/repairdone';
     $url = $messageBase . '?phone=' . rawurlencode($phone) . '&message=' . rawurlencode($content);
 
     return [

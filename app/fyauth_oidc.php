@@ -41,7 +41,7 @@ if (!function_exists('fdx_public_base_url')) {
 
         $host = $_SERVER['HTTP_HOST'] ?? 'focapp.feiyang.ac.cn';
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        return "{$scheme}://{$host}/public/newrepair";
+        return "{$scheme}://{$host}";
     }
 }
 
@@ -61,7 +61,7 @@ if (!function_exists('fdx_tech_landing_url')) {
 function fyauth_oidc_fail(string $message): never
 {
     // 评审 P0-1：必须用绝对 URL——相对 index.html 从 auth/callback.php 发起会解析到
-    // /public/newrepair/auth/index.html（不存在 → 空白 404）
+    // /auth/index.html（不存在 → 空白 404）
     header('Location: ' . fdx_public_base_url() . '/index.html#/cloud-login?error=' . rawurlencode($message), true, 302);
     exit;
 }

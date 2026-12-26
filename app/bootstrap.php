@@ -55,7 +55,7 @@ function fdx_start_session(): void
     session_name((string) fdx_config('security.session_name', 'FDXSESSID'));
     session_set_cookie_params([
         'lifetime' => 0,
-        'path' => '/public/newrepair',
+        'path' => '/',
         'domain' => '',
         'secure' => $secure,
         'httponly' => true,
@@ -68,7 +68,7 @@ function fdx_cookie_options(int $expires = 0): array
 {
     return [
         'expires' => $expires,
-        'path' => '/public/newrepair',
+        'path' => '/',
         'domain' => '',
         'secure' => (bool) fdx_config('security.cookie_secure', true),
         'httponly' => true,

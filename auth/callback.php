@@ -1,6 +1,6 @@
 <?php
 // auth/callback.php — IdP OIDC 回调物理入口（P3 大修网页接入）
-// redirect_uri 登记：https://focapp.feiyang.ac.cn/public/newrepair/auth/callback.php
+// redirect_uri 登记：https://focapp.feiyang.ac.cn/auth/callback.php（旧路径亦保留登记）
 // 只做引导：bootstrap → 回调处理（逻辑在 app/fyauth_oidc.php）
 
 declare(strict_types=1);
