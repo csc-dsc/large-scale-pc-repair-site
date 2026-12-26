@@ -21,6 +21,17 @@ async function api(route, data = null, method = null) {
       payload = null;
     }
 
+    try {
+      const dutyData = payload && typeof payload === 'object' ? (payload.data ?? null) : null;
+      const dutyEvent = (res.status === 428 && dutyData && dutyData.need_duty_code)
+        || (res.status === 401 && dutyData && dutyData.duty_expired);
+      if (dutyEvent && typeof window.FDX_DUTY_NEEDED === 'function') {
+        window.FDX_DUTY_NEEDED(payload);
+      }
+    } catch {
+      // 拦截器异常吞掉，不影响原返回结构与语义
+    }
+
     if (payload && typeof payload === 'object') {
       return {
         success: Boolean(payload.success) && res.ok,

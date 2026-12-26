@@ -1,7 +1,7 @@
 (function () {
   const boot = window.FDX_BOOT || {};
   const { createApp, nextTick } = Vue;
-  const APP_BASE = String(boot.base || '/public/newrepair').replace(/\/+$/, '');
+  const APP_BASE = String(boot.base || '/').replace(/\/+$/, '');
 
   const routeMap = {
     '': 'home',
@@ -313,20 +313,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
     } catch (err) {}
   }
 
-  // 2026-12-15 落点规则：只有 role=admin 进四入口主页面 #/hub。
-  // 其余账号按实际身份直接落自己的页面，页面顶栏再用「切换身份」去别的页面。
-  // 技术员与干事互不越界——没有干事 role 的账号不会拿到干事入口。
+  // 2026-12-26 落点规则：持 staff / technician 等大修身份一律落 #/hub，
+  // hub 按 reachablePages 的顺序只显示本人持有的入口；纯机主仍直接进机主服务页 #/owner。
   function landingFor(auth) {
-    const staff = auth && auth.staff ? auth.staff : null;
-    const tech = auth && auth.technician ? auth.technician : null;
-    if (staff) {
-      const role = staff.role || '';
-      if (role === 'admin') return '/hub';
-      if (['staff', 'duty'].includes(role)) return staff.duty_gate ? '/workbench' : '/duty';
-      if (tech) return '/tech';
-      return '/owner';
-    }
-    if (tech) return '/tech';
+    if (auth && (auth.staff || auth.technician)) return '/hub';
     // 机主只读身份：登录后落机主服务页（这一条必须在匿名兜底之前，否则机主会被送回登录页）
     if (auth && auth.owner) return '/owner';
     // 未登录（匿名）一律回强制登录页：机主在小程序注册后同样有登录态，网页端先登录再进
@@ -806,7 +796,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         go('/cloud-login', true);
         return;
       }
-      if ((current.role || '') === 'admin' || current.duty_gate) {
+      if ((current.role || '') === 'admin' || current.duty_gate || current.iam_checkin) {
         go(this.next || '/workbench', true);
       }
     },
@@ -1214,7 +1204,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   // 同一 staff 可以同时是管理员 / 技术员 / 干事 / 机主，四个入口共用同一个账号指纹，
   // 活动与工单不因切换身份重复计数。
   const HubPage = {
-    props: ['staff', 'roleLabel', 'technician'],
+    props: ['staff', 'roleLabel', 'technician', 'owner'],
     data() {
       return {
         activity: null,
@@ -1235,10 +1225,13 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (!this.activity) return '未设置当前活动';
         return [this.activity.name, this.activity.activity_date, this.activity.location].filter(Boolean).join(' · ');
       },
+      displayName() {
+        return this.staff?.display_name || this.technician?.display_name || this.owner?.display_name || '飞扬同学';
+      },
       identityLine() {
         // 技术员编号不再挂在顶栏小字上：编号是工牌卡面最底下那一行（见 TechPage 的 tech-plate 编号层），
         // 顶栏只留姓名与岗位，导航条保持干净。
-        const parts = [this.staff?.display_name || ''];
+        const parts = [this.displayName];
         if (this.roleLabel) parts.push(this.roleLabel);
         return parts.filter(Boolean).join(' · ');
       }
@@ -1278,7 +1271,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         <section class="hero">
           <p class="brand-line">FEIYANG CLUB · MAINTENANCE SYSTEM</p>
           <p class="eyebrow">// FEIYANG · 大修主页面</p>
-          <h1>{{ staff.display_name }}</h1>
+          <h1>{{ displayName }}</h1>
           <div class="ops-meta">{{ activityLine }}</div>
           <p class="lead">四个入口对应四类身份。账号持有哪几类，就出现哪几个入口。</p>
           <div class="entry-grid">
@@ -1307,7 +1300,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <span class="entry-arrow">→</span>
             </a>
           </div>
-          <p class="app-note">四个入口共用同一个账号指纹（staff #{{ staff.id }}），活动与工单只记录一次，不因切换身份重复计数。机主进度查询走 <a href="#/query">#/query</a>。</p>
+          <p class="app-note" v-if="staff">四个入口共用同一个账号指纹（staff #{{ staff.id }}），活动与工单只记录一次，不因切换身份重复计数。机主进度查询走 <a href="#/query">#/query</a>。</p>
+          <p class="app-note" v-else>按账号持有的身份显示对应入口，机主进度查询走 <a href="#/query">#/query</a>。</p>
         </section>
       </main>
     `
@@ -2588,7 +2582,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             <div ref="pickupTicketQr" class="fyx-qr" style="width:240px;height:240px;margin:8px auto 16px;"></div>
             <p>机主本人扫码确认，代取请报口令：{{ pickupTicket.passcode }}</p>
             <p><button class="fyx-btn" @click="copyPickupToken">复制二维码内容</button></p>
-            <p>把口令当面告诉机主，让机主用<strong>自己的手机</strong>打开 <code>focapp.feiyang.ac.cn/public/newrepair/index.html#/pickup</code>，填工单编号、开单手机号和这个口令后手写签名。</p>
+            <p>把口令当面告诉机主，让机主用<strong>自己的手机</strong>打开 <code>focapp.feiyang.ac.cn/#/pickup</code>，填工单编号、开单手机号和这个口令后手写签名。</p>
             <p class="notice warn">口令只能用一次，30 分钟内有效。机主签完这单会自动变成已完成，等你复核。</p>
             <div class="form-actions">
               <button class="button" type="button" @click="pickupTicket = null">知道了</button>
@@ -4090,12 +4084,18 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         totalMatched: 0,
         truncated: false,
         openActionOrderId: null,
-        actionPopoverStyle: {}
+        actionPopoverStyle: {},
+        coverUploading: false
       };
     },
     computed: {
       selectedActivity() {
         return this.activities.find((item) => Number(item.id) === Number(this.selectedActivityId)) || null;
+      },
+      selectedActivityHasCover() {
+        const activity = this.selectedActivity;
+        if (!activity) return false;
+        return String(activity.cover_url || '').trim() !== '';
       },
       currentActionOrder() {
         if (!this.openActionOrderId) return null;
@@ -4146,6 +4146,69 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (this.q) params.set('q', this.q);
         if (this.orderNo) params.set('order_no', this.orderNo);
         return `api/index.php?${params.toString()}`;
+      },
+      pickCover() {
+        if (this.coverUploading) return;
+        const input = this.$refs.coverInput;
+        if (!input) {
+          showGlobalMessage({ success: false, message: '文件选择器未就绪，请刷新页面后重试' });
+          return;
+        }
+        input.value = '';
+        try {
+          input.click();
+        } catch (err) {
+          showGlobalMessage({ success: false, message: '当前浏览器不允许弹出文件选择，请改用电脑浏览器打开后台' });
+        }
+      },
+      async uploadCover(e) {
+        const file = e.target && e.target.files && e.target.files[0];
+        if (!file || this.coverUploading) return;
+        const name = String(file.name || '').toLowerCase();
+        const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '';
+        const mime = String(file.type || '').toLowerCase();
+        const byExt = ['jpg', 'jpeg', 'png'].includes(ext);
+        const byMime = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png'].includes(mime);
+        if (!byExt && !byMime) {
+          const shown = mime || (ext ? '.' + ext : '未知类型');
+          showGlobalMessage({ success: false, message: `封面仅支持 JPG/PNG，当前文件是 ${shown}，请另存为 JPG 后再上传` });
+          if (e.target) e.target.value = '';
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          const mb = (file.size / 1048576).toFixed(1);
+          showGlobalMessage({ success: false, message: `封面图片 ${mb}MB，超过 5MB 上限，请压缩后重试` });
+          if (e.target) e.target.value = '';
+          return;
+        }
+        this.coverUploading = true;
+        try {
+          const fd = new FormData();
+          fd.append('activity_id', String(this.selectedActivityId));
+          fd.append('file', file);
+          const res = await fetch('api/index.php?route=activity.cover_upload', { method: 'POST', body: fd });
+          const text = await res.text();
+          let json = null;
+          try { json = text ? JSON.parse(text) : null; } catch (err) { json = null; }
+          if (json && json.success) {
+            showGlobalMessage({ success: true, message: '封面已更新，小程序活动页会显示' });
+            await this.load();
+          } else if (res.status === 401) {
+            showGlobalMessage({ success: false, message: '登录已过期，请重新登录后再上传封面' });
+          } else if (res.status === 403) {
+            showGlobalMessage({ success: false, message: '当前账号没有上传封面的权限（需要管理员）' });
+          } else if (json && json.message) {
+            showGlobalMessage({ success: false, message: json.message });
+          } else {
+            const snippet = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+            showGlobalMessage({ success: false, message: `上传失败：HTTP ${res.status}${snippet ? '：' + snippet : '（服务器无响应内容）'}` });
+          }
+        } catch (err) {
+          showGlobalMessage({ success: false, message: err && err.message ? `网络请求失败：${err.message}` : '网络请求失败，请检查网络或文件大小' });
+        } finally {
+          this.coverUploading = false;
+          if (e.target) e.target.value = '';
+        }
       },
       activeFilterSummary() {
         const bits = [];
@@ -4455,7 +4518,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           </aside>
           <section class="admin-main">
             <section v-if="tab === 'orders'" class="admin-panel active">
-              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><a v-if="selectedActivityId && !trash" class="button" :href="batchCsvHref()">导出 CSV</a><a v-if="selectedActivityId && !trash" class="button" :href="batchExportHref()">批量导出工单</a><button class="button" type="button" @click="load">刷新</button></div></div>
+              <div class="section-head"><h1>活动与订单</h1><div class="topbar-actions"><button v-if="selectedActivityId && !trash" class="button" type="button" :disabled="coverUploading" @click="pickCover">{{ coverUploading ? '上传中…' : (selectedActivityHasCover ? '更新封面' : '上传封面') }}</button><input ref="coverInput" type="file" accept="image/jpeg,image/png" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" @change="uploadCover"><a v-if="selectedActivityId && !trash" class="button" :href="batchCsvHref()">导出 CSV</a><a v-if="selectedActivityId && !trash" class="button" :href="batchExportHref()">批量导出工单</a><button class="button" type="button" @click="load">刷新</button></div></div>
               <div class="admin-split">
                 <section class="admin-column">
                   <div class="subhead"><h2>活动</h2></div>
@@ -4972,7 +5035,8 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
           return {
             staff,
             roleLabel: roleLabelFor(staff),
-            technician: this.auth.technician
+            technician: this.auth.technician,
+            owner: this.auth.owner
           };
         }
         if (this.route.page === 'tech') {
@@ -5073,12 +5137,12 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
             go('/cloud-login', true);
             return;
           }
-          if ((dutyStaff.role || '') === 'admin' || dutyStaff.duty_gate) {
+          if ((dutyStaff.role || '') === 'admin' || dutyStaff.duty_gate || dutyStaff.iam_checkin) {
             go(this.route.params.next || '/workbench', true);
           }
           return;
         }
-        const staffPages = ['hub', 'workbench', 'intake', 'dispatch', 'service'];
+        const staffPages = ['workbench', 'intake', 'dispatch', 'service'];
         if (staffPages.includes(this.route.page) && !this.auth.staff) {
           go('/cloud-login', true);
           return;
@@ -5089,16 +5153,12 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         if (staffPages.includes(this.route.page)
           && this.auth.staff
           && (this.auth.staff.role || '') !== 'admin'
-          && !this.auth.staff.duty_gate) {
+          && !this.auth.staff.duty_gate && !this.auth.staff.iam_checkin) {
           const currentPath = (window.location.hash || '').replace(/^#/, '');
           go('/duty?next=' + encodeURIComponent(currentPath), true);
           return;
         }
-        // 主页面只给 admin；其他身份进来直接送回自己的页面
-        if (this.route.page === 'hub' && (this.auth.staff?.role || '') !== 'admin') {
-          go(landingFor(this.auth), true);
-          return;
-        }
+        // hub 对任何已登录身份开放；显示的入口由 reachablePages 按真实身份控制。
         if (this.route.page === 'admin' && !this.auth.staff) {
           go('/cloud-login', true);
           return;

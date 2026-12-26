@@ -55,7 +55,7 @@ function fdx_start_session(): void
     session_name((string) fdx_config('security.session_name', 'FDXSESSID'));
     session_set_cookie_params([
         'lifetime' => 0,
-        'path' => '/public/newrepair',
+        'path' => '/',
         'domain' => '',
         'secure' => $secure,
         'httponly' => true,
@@ -68,7 +68,7 @@ function fdx_cookie_options(int $expires = 0): array
 {
     return [
         'expires' => $expires,
-        'path' => '/public/newrepair',
+        'path' => '/',
         'domain' => '',
         'secure' => (bool) fdx_config('security.cookie_secure', true),
         'httponly' => true,
@@ -468,35 +468,79 @@ function fdx_current_technician(): ?array
     return null;
 }
 
-function fdx_require_staff(array $roles = []): array
+function fdx_require_staff(array $roles = [], string $route = ''): array
 {
+    require_once __DIR__ . '/iam_staff.php';
     $staff = fdx_current_staff();
     if (!$staff) {
         fdx_json(false, null, '请先登录', 401);
     }
 
-    $role = (string) ($staff['role'] ?? '');
+    $role = strtolower((string) ($staff['role'] ?? ''));
 
-    // 值班码门禁（2026-12-15 收紧）：除管理员外，任何干事会话都必须带当班值班码，
-    // 码一失效会话立刻作废，不做降级只读。
-    // 目的：每场大修活动发的码不同，没参加这场的人即使有干事账号也进不了写操作，
-    // 挡在「改别人的工单」之前。只读态仍然看得到全量客户数据，所以这里必须硬拒。
-    if ($role !== 'admin') {
-        $gate = $staff['duty_gate'] ?? null;
-        if (!is_array($gate)) {
-            fdx_json(false, ['need_duty_code' => true], '请先验证本场活动值班码', 428);
+    // 旧口径回退：step06.enabled=false 时完全沿用值班码 duty_gate 门禁
+    if (!fdx_step06_enabled()) {
+        if ($role !== 'admin') {
+            $gate = $staff['duty_gate'] ?? null;
+            if (!is_array($gate)) {
+                fdx_json(false, ['need_duty_code' => true], '请先验证本场活动值班码', 428);
+            }
+            $gateExpiresAt = (int) ($gate['expires_at'] ?? 0);
+            if ($gateExpiresAt > 0 && time() >= $gateExpiresAt) {
+                unset($_SESSION['staff']);
+                fdx_json(false, ['duty_expired' => true], '值班码已失效，请重新验证本场活动值班码', 401);
+            }
         }
+        if ($roles && !in_array($role, $roles, true)) {
+            fdx_json(false, null, '没有权限执行该操作', 403);
+        }
+        return $staff;
+    }
+
+    // Step 06 三档矩阵：旧 staff 会话归一化为 duty，备流入参同时兼容 staff/duty
+    $effectiveRole = ($role === 'staff') ? 'duty' : $role;
+    if ($roles) {
+        $allowed = [];
+        foreach ($roles as $r) {
+            $r = strtolower((string) $r);
+            $allowed[] = $r;
+            if ($r === 'duty') {
+                $allowed[] = 'staff';
+            }
+        }
+        if (!in_array($effectiveRole, $allowed, true)) {
+            fdx_json(false, null, '没有权限执行该操作', 403);
+        }
+    }
+
+    // admin 后台兜底处置豁免站位限制
+    if ($effectiveRole === 'admin') {
+        return $staff;
+    }
+
+    // 非 admin：旧值班码门禁仍兼容（应急/存量 2.0.1），过期则清会话
+    $gate = $staff['duty_gate'] ?? null;
+    if (is_array($gate)) {
         $gateExpiresAt = (int) ($gate['expires_at'] ?? 0);
         if ($gateExpiresAt > 0 && time() >= $gateExpiresAt) {
             unset($_SESSION['staff']);
             fdx_json(false, ['duty_expired' => true], '值班码已失效，请重新验证本场活动值班码', 401);
         }
+        return $staff;
     }
 
-    if ($roles && !in_array($role, $roles, true)) {
-        fdx_json(false, null, '没有权限执行该操作', 403);
+    // 2026-12-26：站位选择页下线，飞扬账号一键登录会话（iam_checkin=true）视为已自助上岗；
+    // 写操作仍受三档角色矩阵与 fdx_audit/fdx_event 留痕约束，不再要求逐工位匹配 fdx_duty_sessions。
+    if (!empty($staff['iam_checkin'])) {
+        return $staff;
     }
 
+    // IAM 在岗硬鉴权：当前 active 活动 allow_self_checkin=1 + fdx_duty_sessions 有效且站位匹配
+    $identityId = (int) ($staff['identity_id'] ?? 0);
+    $station = $route !== '' ? fdx_iam_route_station($route) : null;
+    if ($identityId <= 0 || !fdx_iam_duty_session_active($identityId, $station)) {
+        fdx_json(false, ['need_duty_checkin' => true], '请先选择值班位上岗', 428);
+    }
     return $staff;
 }
 

@@ -421,3 +421,31 @@ img, canvas, video {
 .home .home-footer {
   display: none;
 }
+
+
+/* 极矮视口（1366x768 减浏览器栏、1280x600 这类笔记本）：全部再收一档 */
+@media (max-height: 730px) {
+  .home {
+    padding: 8px 0;
+  }
+  .home .hero {
+    padding: 12px 0 8px;
+  }
+  .home .hero h1 {
+    font-size: clamp(26px, 4vw, 38px);
+  }
+  .home .hero .lead {
+    margin-top: 10px;
+  }
+  .home .entry-grid {
+    margin-top: 10px;
+    gap: 10px;
+  }
+  .home .entry-card {
+    min-height: 82px;
+    padding: 14px 16px;
+  }
+  .home .app-note {
+    margin-top: 6px;
+  }
+}

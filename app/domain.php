@@ -50,14 +50,16 @@ function fdx_active_activity(PDO $pdo): ?array
 /**
  * 当前被锁定的活动（未锁定时返回 null）。
  * 锁定的活动禁止：取消当前 / 被切走 / 改名 / 开新单。
+ * 2026-12-26 修正：只认「当前活动」(is_current=1 且 status='active') 的锁；
+ * 历史已关闭活动残留的 is_locked=1 不再挡住当前活动切换，也不再伪报「当前活动已锁定」。
  */
 function fdx_locked_activity(PDO $pdo): ?array
 {
     $stmt = $pdo->query("
         SELECT *
         FROM fdx_activities
-        WHERE is_locked = 1
-        ORDER BY is_current DESC, id DESC
+        WHERE is_current = 1 AND status = 'active' AND is_locked = 1
+        ORDER BY id DESC
         LIMIT 1
     ");
     $activity = $stmt->fetch();
@@ -191,15 +193,15 @@ function fdx_order_select_sql(): string
 /**
  * 查询匹配档位（2026-12-14）。
  *
- *   fuzzy —— 管理员与 6 号位（dispatcher/技术员取机位）：手机号、姓名可连续模糊
- *   basic —— 其他岗位（intake/service/duty/viewer）：只认 4 位工单号与 11 位手机号的精确值
+ *   fuzzy —— 管理员与干事：手机号、姓名可连续模糊
+ *   basic —— 其他身份：只认 4 位工单号与 11 位手机号的精确值
  *
  * 取舍理由：后台岗位按"报号找单"工作，模糊匹配对他们是纯风险
  * （输错一位就捞出别人一整页），而排障、对账才需要模糊。
  */
 function fdx_order_search_mode(string $role): string
 {
-    return in_array($role, ['admin', 'dispatcher'], true) ? 'fuzzy' : 'basic';
+    return in_array($role, ['admin', 'staff'], true) ? 'fuzzy' : 'basic';
 }
 
 /**
