@@ -529,6 +529,12 @@ function fdx_require_staff(array $roles = [], string $route = ''): array
         return $staff;
     }
 
+    // 2026-12-26：站位选择页下线，飞扬账号一键登录会话（iam_checkin=true）视为已自助上岗；
+    // 写操作仍受三档角色矩阵与 fdx_audit/fdx_event 留痕约束，不再要求逐工位匹配 fdx_duty_sessions。
+    if (!empty($staff['iam_checkin'])) {
+        return $staff;
+    }
+
     // IAM 在岗硬鉴权：当前 active 活动 allow_self_checkin=1 + fdx_duty_sessions 有效且站位匹配
     $identityId = (int) ($staff['identity_id'] ?? 0);
     $station = $route !== '' ? fdx_iam_route_station($route) : null;

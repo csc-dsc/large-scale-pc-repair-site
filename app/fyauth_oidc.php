@@ -191,11 +191,9 @@ function fdx_route_auth_fy_callback(): never
             if ($name === '') {
                 $name = '大修成员';
             }
-            $activity = fdx_iam_current_activity();
-            $allowSelfCheckin = $activity !== null && (int) ($activity['allow_self_checkin'] ?? 0) === 1;
             unset($_SESSION['duty_hint'], $_SESSION['owner']);
             // 与 App staff.auto_login 同口径：role=admin|duty，duty_gate 恒为 null，
-            // 写操作鉴权一律走 fdx_duty_sessions；iam_checkin 仅告知前端勿再引导旧值班码页。
+            // 站位选择页已下线；iam_checkin 仅告知前端勿再引导旧值班码页，写操作留痕走 fdx_audit。
             $_SESSION['staff'] = [
                 'id' => $uid,
                 'username' => 'fy_' . $identityId,
@@ -235,10 +233,6 @@ function fdx_route_auth_fy_callback(): never
                 unset($_SESSION['technician']);
             }
             fdx_fusion_login_log($uid, 'fy_' . $identityId, 'fy_oidc_iam');
-            if ($allowSelfCheckin) {
-                header('Location: ' . fdx_public_base_url() . '/auth/station_select.php', true, 302);
-                exit;
-            }
             header('Location: ' . fdx_public_base_url() . '/index.html#/hub', true, 302);
             exit;
         }
