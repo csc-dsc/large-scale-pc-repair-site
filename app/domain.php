@@ -50,14 +50,16 @@ function fdx_active_activity(PDO $pdo): ?array
 /**
  * 当前被锁定的活动（未锁定时返回 null）。
  * 锁定的活动禁止：取消当前 / 被切走 / 改名 / 开新单。
+ * 2026-12-26 修正：只认「当前活动」(is_current=1 且 status='active') 的锁；
+ * 历史已关闭活动残留的 is_locked=1 不再挡住当前活动切换，也不再伪报「当前活动已锁定」。
  */
 function fdx_locked_activity(PDO $pdo): ?array
 {
     $stmt = $pdo->query("
         SELECT *
         FROM fdx_activities
-        WHERE is_locked = 1
-        ORDER BY is_current DESC, id DESC
+        WHERE is_current = 1 AND status = 'active' AND is_locked = 1
+        ORDER BY id DESC
         LIMIT 1
     ");
     $activity = $stmt->fetch();
