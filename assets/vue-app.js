@@ -362,7 +362,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
   }
 
   function techNext(params = {}) {
-    return `${APP_BASE}/index.html#${techLandingPath(params)}`;
+    return `${APP_BASE}/#${techLandingPath(params)}`;
   }
 
   // 技术员改用统一口令登录：所有入口直接落到 #/tech，不再经过公众号网页授权
@@ -1162,7 +1162,10 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
               <p class="fyx-note">通行密钥 / 扫码 / 邮箱 / 手机号 · 由飞扬账号统一认证。干事扫码通过后还要填当天值班码。</p>
             </template>
           </div>
-          <p class="fyx-foot">登录只有两条路：扫码，或用飞扬账号登录。口令登录已停用。</p>
+          <div class="fyx-foot">
+            <span>支持扫码或飞扬账号登录</span>
+            <a href="https://github.com/csc-dsc/large-scale-pc-repair-site" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 打开飞扬大修源码仓库（新窗口）">GitHub · 大修源码 ↗</a>
+          </div>
         </div>
       </div>
     `
@@ -3991,7 +3994,7 @@ const rawHash = window.location.hash ? window.location.hash.slice(1) : '/';
         window.location.href = 'weixin://';
       },
       async copyEntry() {
-        const value = this.entry || `${APP_BASE}/index.html#/tech`;
+        const value = this.entry || `${APP_BASE}/#/tech`;
         try {
           if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
           await navigator.clipboard.writeText(value);

@@ -301,7 +301,7 @@ function bindWorkbench() {
   document.getElementById('logoutBtn')?.addEventListener('click', async (event) => {
     const data = await runWithButton(event.currentTarget, () => api('staff.logout', {}), '退出中...');
     if (data.success) {
-      location.href = 'index.html#/login';
+      location.href = '/#/cloud-login';
       return;
     }
     showGlobalMessage(data);
